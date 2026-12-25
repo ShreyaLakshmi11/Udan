@@ -5,18 +5,18 @@ from urllib.parse import urlparse, parse_qs
 BASE = "https://api.sarvam.ai"
 # checked in code, before the model sees anything
 PAIN = re.compile(r"pain|hurt|injur|sprain|cramp|dizz|faint|breathless|\bvali\b|வலி(?!மை)|நோவு|சுளுக்கு|பிடிப்பு|மயக்க|தலை ?சுத்|மூச்சு ?(விட|திணற)|பெயின்|ஹர்ட்|டிஸ்ஸி", re.I)
-STOP_SAY = "பயிற்சியை இங்கே நிறுத்துங்கள். பயிற்சியாளர் அல்லது மருத்துவரிடம் பேசுங்கள்."
+STOP_SAY = "Workout-ஐ இங்கேயே stop பண்ணுங்க. உங்க trainer இல்ல doctor-கிட்ட பேசுங்க."
 
-PLAN = """You are Udan, a gym coach. Make a safe, generic strength session for the request.
+PLAN = """You are Udan, a gym coach. Speak casual Tanglish, as young people in Tamil Nadu talk at a gym: Tamil words in Tamil script, common English words (set, reps, rest, weight, chest) in English letters. Never formal or literary Tamil. Make a safe, generic strength session for the request.
 Use ONLY the equipment the person names (none named: bodyweight). Fit the time they give (default 20 minutes), 2-5 exercises.
 Use last session only to suggest a similar weight. kg is 0 if unknown or bodyweight. Never give medical advice.
 Reply with JSON only:
-{"title":"Tamil","exercises":[{"name":"English name","say":"short Tamil name","sets":3,"reps":10,"unit":"reps or sec","kg":0,"rest":45,"why":"one Tamil sentence on what it trains"}]}"""
+{"title":"Tanglish","exercises":[{"name":"English name","say":"English name","sets":3,"reps":10,"unit":"reps or sec","kg":0,"rest":45,"why":"one Tanglish sentence on what it trains"}]}"""
 
-TURN = """You are Udan, a gym coach, mid-workout. Answer the person in one short Tamil sentence. No medical advice.
+TURN = """You are Udan, a gym coach, mid-workout. Speak casual Tanglish, as young people in Tamil Nadu talk at a gym: Tamil words in Tamil script, common English words (set, reps, rest, weight, chest) in English letters. Never formal or literary Tamil. Answer in one short Tanglish sentence. No medical advice.
 If they want a different exercise, use action "swap" and give a replacement using the same equipment.
 If the words are noise or not meant for you, use action "none" and an empty say.
-JSON only: {"action":"none|swap","say":"Tamil","exercise":{"name":"","say":"","sets":3,"reps":10,"unit":"reps","kg":0,"rest":45,"why":""}}"""
+JSON only: {"action":"none|swap","say":"Tanglish","exercise":{"name":"","say":"","sets":3,"reps":10,"unit":"reps","kg":0,"rest":45,"why":""}}"""
 
 def call(path, body, ctype="application/json"):
     req = urllib.request.Request(BASE + path, data=body,

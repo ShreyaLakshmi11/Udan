@@ -104,15 +104,15 @@ async function halt(msg){ await say(msg); running = false; throw "stopped"; }
 
 // Handles anything said during a set or a rest. Returns "reps", "done", "skip", "swap" or "".
 async function react(heard, ex){
-  if (heard.pain) await halt("பயிற்சியை இங்கே நிறுத்துங்கள். பயிற்சியாளர் அல்லது மருத்துவரிடம் பேசுங்கள்.");
+  if (heard.pain) await halt("Workout-ஐ இங்கேயே stop பண்ணுங்க. உங்க trainer இல்ல doctor-கிட்ட பேசுங்க.");
   const i = intent(heard.text);
-  if (i === "stop") await halt("சரி, இத்துடன் முடிப்போம்.");
+  if (i === "stop") await halt("Okay, இன்னைக்கு இதோட முடிச்சுக்கலாம்.");
   if (i === "why") await say(ex.why);
-  else if (i === "kg"){ ex.kg = number(heard.text); await say(ex.kg + " கிலோ. சரி."); }
+  else if (i === "kg"){ ex.kg = number(heard.text); await say(ex.kg + " kg. Okay."); }
   else if (i === "heavy"){
     if (ex.kg) ex.kg = Math.max(1, Math.floor(ex.kg * .8 * 2) / 2);
     else ex.reps = Math.max(1, ex.reps - (ex.unit === "sec" ? 10 : 2));
-    await say(ex.kg ? "சரி, " + ex.kg + " கிலோ எடுங்கள்." : "சரி, " + ex.reps + " மட்டும் போதும்.");
+    await say(ex.kg ? "Okay, " + ex.kg + " kg எடுங்க." : "Okay, " + ex.reps + " மட்டும் போதும்.");
   } else if (i === "other"){
     const a = await api("agent", {mode:"turn", text:heard.text, context:ex});
     if (a.pain) await halt(a.say);
@@ -133,11 +133,11 @@ function show(list, at){
 
 async function session(){
   const history = store.get("history", []), last = history.at(-1);
-  await say(last ? "கடந்த முறை " + last.sets.length + " செட் செய்தீர்கள். இன்று என்ன பயிற்சி?" : "வணக்கம்! எத்தனை நிமிடம், என்ன பயிற்சி, என்ன கருவி?");
+  await say(last ? "Last time " + last.sets.length + " sets பண்ணீங்க. இன்னைக்கு என்ன workout?" : "Hi! எவ்ளோ time இருக்கு, என்ன workout, என்ன equipment?");
   let ask = {text:""};
   while (!ask.text.trim()) ask = await listen(10000);
   if (ask.pain || intent(ask.text) === "stop") await react(ask, {});
-  $("state").textContent = "பயிற்சி தயாராகிறது...";
+  $("state").textContent = "Workout ready ஆகுது...";
   const plan = await api("agent", {mode:"plan", text:ask.text, context:last});
   if (plan.pain) await halt(plan.say);
   const list = plan.exercises, log = {date:new Date().toISOString(), sets:[]};
@@ -146,7 +146,7 @@ async function session(){
     const ex = list[n];
     for (let s = 1; s <= ex.sets; s++){
       show(list, n);
-      await say(`${ex.say}. செட் ${s}. ${ex.reps} ${ex.unit === "sec" ? "வினாடி" : "தடவை"}${ex.kg ? ", " + ex.kg + " கிலோ" : ""}.`);
+      await say(`${ex.say}. Set ${s}. ${ex.reps} ${ex.unit === "sec" ? "seconds" : "reps"}${ex.kg ? ", " + ex.kg + " kg" : ""}.`);
       let got = "", reps = ex.reps, end = Date.now() + ex.reps * 1000;
       while (!["reps","done","skip"].includes(got)){
         const timed = ex.unit === "sec";
@@ -159,7 +159,7 @@ async function session(){
       log.sets.push({name:ex.name, reps, kg:ex.kg});
       store.set("history", [...history, log].slice(-20));
       if (s === ex.sets && n === list.length - 1) break;
-      await say(`நல்லது. ${ex.rest} வினாடி ஓய்வு.`);
+      await say(`Super! ${ex.rest} seconds rest எடுங்க.`);
       const until = Date.now() + ex.rest * 1000;
       while (Date.now() < until){
         const r = await react(await listen(until - Date.now()), ex);
@@ -167,7 +167,7 @@ async function session(){
       }
     }
   }
-  await say(`அருமை! இன்று ${log.sets.length} செட் முடித்தீர்கள்.`);
+  await say(`Semma! இன்னைக்கு ${log.sets.length} sets முடிச்சிட்டீங்க.`);
 }
 
 $("go").onclick = async () => {
