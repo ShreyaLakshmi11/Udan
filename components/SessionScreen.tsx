@@ -52,7 +52,9 @@ export default function SessionScreen({
   const label =
     mic === "listening"
       ? "Listening… speak"
-      : mic === "thinking"
+      : mic === "preparing"
+        ? "Preparing audio…"
+        : mic === "thinking"
         ? "Thinking…"
         : mic === "speaking"
           ? "Udan is speaking…"

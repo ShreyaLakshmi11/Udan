@@ -34,8 +34,6 @@ export const MODELS = {
   ttsSpeaker: process.env.SARVAM_TTS_SPEAKER || "ishita",
   /** chat model for the live coaching turn (fast, built for voice) */
   chat: process.env.SARVAM_CHAT_MODEL || "sarvam-105b-conversations",
-  /** fallback speech model, tried only if the current one keeps refusing the clip */
-  sttLegacy: process.env.SARVAM_STT_LEGACY_MODEL || "saarika:v2",
   /** chat model for building the session plan (the bigger reasoning model) */
   chatPlan: process.env.SARVAM_PLAN_MODEL || "sarvam-105b",
   /** language for both speech directions */
@@ -97,44 +95,15 @@ async function readError(res: Response): Promise<string> {
  * 1. SPEECH TO TEXT  (Saaras)
  *    POST /speech-to-text  -  multipart form, max 30 seconds per clip.
  * -------------------------------------------------------------------------- */
-interface SttAttempt {
-  model: string;
-  mode?: string;
-  language?: string;
-}
-
-/** The order we try. First one is the shipped setting; the rest are the fallbacks. */
-function sttAttempts(): SttAttempt[] {
-  const list: SttAttempt[] = [
-    { model: MODELS.stt, mode: MODELS.sttMode, language: MODELS.language },
-    { model: MODELS.stt, mode: "transcribe", language: MODELS.language },
-    { model: MODELS.stt, mode: "transcribe", language: undefined },
-    { model: MODELS.sttLegacy, mode: "transcribe", language: MODELS.language },
-    { model: MODELS.sttLegacy, mode: undefined, language: undefined },
-  ];
-  // drop duplicates, so we never send the same request twice
-  const seen = new Set<string>();
-  return list.filter((a) => {
-    const key = `${a.model}|${a.mode ?? ""}|${a.language ?? ""}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-/** A bad-clip answer. Worth trying again a different way. */
-const RETRYABLE = new Set([400, 413, 415, 422, 500, 502, 503]);
-
 async function sttOnce(
   audio: Blob,
   filename: string,
-  attempt: SttAttempt,
 ): Promise<{ transcript: string; language_code: string; model: string; mode: string }> {
   const form = new FormData();
   form.append("file", audio, filename);
-  form.append("model", attempt.model);
-  if (attempt.mode) form.append("mode", attempt.mode);
-  if (attempt.language) form.append("language_code", attempt.language);
+  form.append("model", MODELS.stt);
+  form.append("mode", MODELS.sttMode);
+  form.append("language_code", MODELS.language);
 
   const res = await fetch(`${BASE_URL}/speech-to-text`, {
     method: "POST",
@@ -154,46 +123,40 @@ async function sttOnce(
   const data = (await res.json()) as { transcript?: string; language_code?: string };
   return {
     transcript: (data.transcript || "").trim(),
-    language_code: data.language_code || attempt.language || MODELS.language,
-    model: attempt.model,
-    mode: attempt.mode || "default",
+    language_code: data.language_code || MODELS.language,
+    model: MODELS.stt,
+    mode: MODELS.sttMode,
   };
 }
 
 /**
- * Speech to text, with a ladder of fallbacks.
+ * Speech to text.
  *
- * A 400 here is almost always about the clip or the request shape, not the key,
- * so before giving up we try the same audio: in transcribe mode instead of
- * translate, then with no language hint, then on the older speech model. The
- * error we finally throw carries Sarvam's own words so the screen can show them.
+ * The browser converts the clip to 16 kHz mono WAV before it gets here, because
+ * Sarvam takes wav/mp3/pcm and Chrome on Android records webm/opus. So a 400 now
+ * means something real (the clip, the key, the account) and there is no point
+ * re-sending the same audio in a different mode: we retry once on a server-side
+ * failure only, and otherwise pass Sarvam's own message straight through.
  */
 export async function transcribeAudio(
   audio: Blob,
-  filename = "clip.webm",
-): Promise<{ transcript: string; language_code: string; model: string; mode: string; tried: string[] }> {
-  const attempts = sttAttempts();
-  const tried: string[] = [];
-  let last: SarvamError | null = null;
+  filename = "clip.wav",
+): Promise<{ transcript: string; language_code: string; model: string; mode: string }> {
+  try {
+    return await sttOnce(audio, filename);
+  } catch (err) {
+    if (!(err instanceof SarvamError)) throw err;
+    if (err.status < 500) throw err; // 400 / 401 / 402 / 429: retrying will not help
 
-  for (const attempt of attempts) {
     try {
-      const result = await sttOnce(audio, filename, attempt);
-      return { ...result, tried };
-    } catch (err) {
-      if (!(err instanceof SarvamError)) throw err;
-      last = err;
-      tried.push(`${attempt.model}/${attempt.mode ?? "default"}/${attempt.language ?? "auto"} -> ${err.status}: ${err.detail}`);
-      if (!RETRYABLE.has(err.status)) break; // 401, 402, 429: a different shape will not help
+      return await sttOnce(audio, filename);
+    } catch (again) {
+      if (again instanceof SarvamError) {
+        throw new SarvamError(`Speech to text failed (${again.status})`, again.status, again.detail);
+      }
+      throw again;
     }
   }
-
-  const status = last?.status ?? 502;
-  throw new SarvamError(
-    `Speech to text failed (${status})`,
-    status,
-    `${last?.detail || "no detail from Sarvam"} | tried: ${tried.join(" ; ")}`,
-  );
 }
 
 /* ----------------------------------------------------------------------------

@@ -10,6 +10,7 @@ import { getExercise } from "@/lib/exercises";
 import { LINES, type Line } from "@/lib/lines";
 import { speak, stopSpeaking, unlockAudio } from "@/lib/player";
 import { extensionForMime, VoiceRecorder } from "@/lib/recorder";
+import { toWav16kMono } from "@/lib/wav";
 import { loadHistory, saveSession } from "@/lib/storage";
 import type { CoachResponse, HistoryEntry, SessionPlan, SessionState } from "@/lib/types";
 
@@ -195,9 +196,12 @@ export default function UdanApp() {
     missesRef.current = 0;
 
     try {
+      // Sarvam takes wav/mp3/pcm only, so convert on the phone before uploading.
+      changeMic("preparing");
+      const converted = await toWav16kMono(clip.blob);
+
       const form = new FormData();
-      // Name the file with the format the recorder actually produced.
-      form.append("audio", clip.blob, `clip.${extensionForMime(clip.mime)}`);
+      form.append("audio", converted.blob, `clip.${extensionForMime(converted.mime)}`);
 
       const res = await fetch("/api/stt", { method: "POST", body: form });
       const data = (await res.json()) as { transcript?: string; error?: string; detail?: string };

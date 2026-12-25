@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { extensionForMime, VoiceRecorder } from "@/lib/recorder";
+import { toWav16kMono } from "@/lib/wav";
 
 /**
  * A small mic button that records one clip, sends it to /api/stt and hands the
@@ -36,8 +37,10 @@ export default function VoiceInput({
         return;
       }
 
+      const converted = await toWav16kMono(clip.blob);
+
       const form = new FormData();
-      form.append("audio", clip.blob, `clip.${extensionForMime(clip.mime)}`);
+      form.append("audio", converted.blob, `clip.${extensionForMime(converted.mime)}`);
 
       const res = await fetch("/api/stt", { method: "POST", body: form });
       const data = (await res.json()) as { transcript?: string; error?: string; detail?: string };

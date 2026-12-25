@@ -2,7 +2,7 @@
 
 import type { CSSProperties } from "react";
 
-export type MicState = "idle" | "listening" | "thinking" | "speaking" | "error";
+export type MicState = "idle" | "listening" | "preparing" | "thinking" | "speaking" | "error";
 
 function MicIcon() {
   return (
@@ -61,7 +61,7 @@ export default function MicButton({
         disabled={disabled}
         aria-label={state === "listening" ? "Stop listening" : "Start listening"}
       >
-        {state === "thinking" ? (
+        {state === "thinking" || state === "preparing" ? (
           <div className="spinner" aria-hidden="true" />
         ) : state === "speaking" ? (
           <div className="bars" aria-hidden="true">

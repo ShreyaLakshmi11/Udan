@@ -12,7 +12,7 @@ ever sent to the voice model.
 
 | Part | Sarvam product |
 | --- | --- |
-| Voice in | Saaras `saaras:v4`, `mode: translate` — she speaks Tamil, the screen gets English. Short clips (REST caps at 30s) |
+| Voice in | Saaras `saaras:v4`, `mode: translate` — she speaks Tamil, the screen gets English. The phone converts each clip to 16 kHz mono WAV before upload (REST caps at 30s) |
 | Thinking | 105B — `sarvam-105b-conversations` while coaching, `sarvam-105b` for the plan |
 | Voice out | Bulbul `bulbul:v3`, voice `ishita`, `ta-IN` |
 
@@ -115,9 +115,15 @@ export const MODELS = {
 };
 ```
 
-Speech to text has a ladder of fallbacks in that file: if Sarvam refuses a clip (a 400), the same audio
-is retried in `transcribe` mode, then with no `language_code`, then on the older `saarika:v2` model. Only
-when all of them fail does the app show an error, and that error carries Sarvam's own words.
+**Audio format.** Sarvam's speech-to-text takes wav, mp3 and raw pcm_s16le. Phones do not record any of
+those: Chrome on Android records `webm/opus`, iOS Safari records `mp4/aac`. So the browser converts every
+clip before uploading it — `lib/wav.ts` decodes the recording with the Web Audio API, downmixes it to
+mono, resamples it to 16 kHz through an `OfflineAudioContext`, and writes a 16-bit PCM WAV by hand. No
+server work, no ffmpeg, nothing to install. If a browser refuses to decode the clip, the original file is
+sent instead, so it behaves no worse than before.
+
+On the server side, a 400 from Sarvam is now a real error and is shown as-is (its own message, on the red
+line). Only a 5xx is retried, once.
 
 The other half of the language split is **`lib/lines.ts`**. A `Line` is `{ en, ta }`, and every canned
 line the app says is written once there, in both languages. The exercise catalog in
@@ -152,6 +158,7 @@ components/
 lib/
   sarvam.ts                every Sarvam call  <-- the file to change
   lines.ts                 every line in both languages: { en, ta }
+  wav.ts                   phone recording -> 16 kHz mono WAV
   coach.ts                 prompts, plan builder, the session state machine
   exercises.ts             the exercise catalog with proper Tamil names
   recorder.ts              mic recording with silence detection
@@ -200,7 +207,8 @@ touch the phone again until the session ends.
 | Sarvam 429 | Too many requests in a minute. Wait a few seconds. |
 | "Microphone blocked" | The browser blocked the mic. Chrome → the padlock → Site settings → Microphone → Allow. |
 | "Didn't catch that" repeats | Speak a little louder and closer, right after the mic lights up. A clip with no speech in it is dropped on the phone, so it never costs an API call. |
-| "Speech to text failed (400) — …" | The line after the dash is Sarvam's own message, so read it out. Before giving up, the server retries the same clip in `transcribe` mode, then with no language hint, then on the older `saarika` model, and the message lists what each attempt said. |
+| "Speech to text failed (400) — …" | The line after the dash is Sarvam's own message, so read it out. It is passed straight through, not summarised. |
+| "Preparing audio…" sits there | It is converting the clip to WAV. A second or two is normal; a long pause means the browser could not decode the recording, and it falls back to uploading the original. |
 | Her words show up in Tamil script instead of English | `sttMode` in `lib/sarvam.ts` is set to `transcribe`; it ships as `translate`. |
 | No sound on iPhone Safari | Tap the mic once first (that unlocks audio), and check the silent switch. |
 | Vercel build fails / "No framework detected" | Set **Framework Preset = Next.js** and clear the Output Directory. |
