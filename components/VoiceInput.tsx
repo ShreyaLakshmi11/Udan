@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { VoiceRecorder } from "@/lib/recorder";
+import { extensionForMime, VoiceRecorder } from "@/lib/recorder";
 
 /**
  * A small mic button that records one clip, sends it to /api/stt and hands the
- * Tamil transcript back. Used on the setup screen so she can state her goal by
- * voice, exactly like the rest of the app.
+ * transcript back. Used on the setup screen so she can state her goal by voice.
  */
 export default function VoiceInput({
   onText,
@@ -29,24 +28,32 @@ export default function VoiceInput({
     setListening(false);
     setWorking(true);
     try {
-      const blob = await rec.stop();
-      if (!blob || blob.size < 1200) {
-        onError("Didn't catch that. Try again.");
+      const clip = await rec.stop();
+      recRef.current = null;
+
+      if (!clip.blob || clip.blob.size < 1200 || !clip.hadSpeech) {
+        onError("Didn't catch that. Tap the mic and speak right after it lights up.");
         return;
       }
+
       const form = new FormData();
-      form.append("audio", blob, "clip.webm");
+      form.append("audio", clip.blob, `clip.${extensionForMime(clip.mime)}`);
+
       const res = await fetch("/api/stt", { method: "POST", body: form });
-      const data = (await res.json()) as { transcript?: string; error?: string };
-      if (!res.ok) throw new Error(data.error || "Speech to text failed");
+      const data = (await res.json()) as { transcript?: string; error?: string; detail?: string };
+      if (!res.ok) {
+        const detail = (data.detail || "").slice(0, 180);
+        throw new Error(`${data.error || `Speech to text failed (${res.status})`}${detail ? ` — ${detail}` : ""}`);
+      }
+
       const text = (data.transcript || "").trim();
       if (!text) {
-        onError("Didn't catch that. Speak a little louder.");
+        onError("Heard the audio, but no words came back. Try again, a little louder.");
         return;
       }
       onText(text);
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Mic failed");
+      onError(err instanceof Error ? err.message : "Microphone failed");
     } finally {
       setWorking(false);
     }
@@ -69,7 +76,7 @@ export default function VoiceInput({
       await rec.start();
       setListening(true);
     } catch {
-      onError("Microphone blocked. Allow it in your browser settings.");
+      onError("Microphone blocked. Allow it in your browser settings and try again.");
     }
   }, [finish, listening, onError, working]);
 

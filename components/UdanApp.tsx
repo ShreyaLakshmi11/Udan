@@ -9,7 +9,7 @@ import SetupScreen from "./SetupScreen";
 import { getExercise } from "@/lib/exercises";
 import { LINES, type Line } from "@/lib/lines";
 import { speak, stopSpeaking, unlockAudio } from "@/lib/player";
-import { VoiceRecorder } from "@/lib/recorder";
+import { extensionForMime, VoiceRecorder } from "@/lib/recorder";
 import { loadHistory, saveSession } from "@/lib/storage";
 import type { CoachResponse, HistoryEntry, SessionPlan, SessionState } from "@/lib/types";
 
@@ -38,6 +38,7 @@ export default function UdanApp() {
   const autoRef = useRef(true);
   const turnsRef = useRef<{ said: string; reply: string }[]>([]);
   const recRef = useRef<VoiceRecorder | null>(null);
+  const missesRef = useRef(0);
   const restTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
 
@@ -177,28 +178,43 @@ export default function UdanApp() {
     const rec = recRef.current;
     if (!rec || !rec.isRecording) return;
     changeMic("thinking");
-    const blob = await rec.stop();
+    const clip = await rec.stop();
     recRef.current = null;
 
-    if (!blob || blob.size < 1200) {
+    // Nothing above the speech threshold: don't spend an API call on silence,
+    // which is exactly what an upstream 400 "no speech" would have been.
+    if (!clip.blob || clip.blob.size < 1200 || !clip.hadSpeech) {
       changeMic("idle");
-      setError("Didn't catch that. Try again.");
-      if (autoRef.current) window.setTimeout(() => void startListening(), 700);
+      missesRef.current += 1;
+      setError("Didn't catch that. Speak right after the mic lights up.");
+      if (autoRef.current && missesRef.current < 3) {
+        window.setTimeout(() => void startListening(), 700);
+      }
       return;
     }
+    missesRef.current = 0;
 
     try {
       const form = new FormData();
-      form.append("audio", blob, "clip.webm");
+      // Name the file with the format the recorder actually produced.
+      form.append("audio", clip.blob, `clip.${extensionForMime(clip.mime)}`);
+
       const res = await fetch("/api/stt", { method: "POST", body: form });
-      const data = (await res.json()) as { transcript?: string; error?: string };
-      if (!res.ok) throw new Error(data.error || "Speech to text failed");
+      const data = (await res.json()) as { transcript?: string; error?: string; detail?: string };
+      if (!res.ok) {
+        const detail = (data.detail || "").slice(0, 180);
+        throw new Error(
+          `${data.error || `Speech to text failed (${res.status})`}${detail ? ` — ${detail}` : ""}`,
+        );
+      }
 
       const text = (data.transcript || "").trim();
       if (!text) {
         changeMic("idle");
-        setError("Didn't catch that. Speak a little louder and slower.");
-        if (autoRef.current) window.setTimeout(() => void startListening(), 600);
+        setError("Heard the audio, but no words came back. Try again, a little louder.");
+        if (autoRef.current && missesRef.current < 3) {
+          window.setTimeout(() => void startListening(), 600);
+        }
         return;
       }
       await handleSaid(text);

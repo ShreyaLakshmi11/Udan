@@ -115,6 +115,10 @@ export const MODELS = {
 };
 ```
 
+Speech to text has a ladder of fallbacks in that file: if Sarvam refuses a clip (a 400), the same audio
+is retried in `transcribe` mode, then with no `language_code`, then on the older `saarika:v2` model. Only
+when all of them fail does the app show an error, and that error carries Sarvam's own words.
+
 The other half of the language split is **`lib/lines.ts`**. A `Line` is `{ en, ta }`, and every canned
 line the app says is written once there, in both languages. The exercise catalog in
 `lib/exercises.ts` follows the same shape: `name_en` / `name_ta`, `cue_en` / `cue_ta`,
@@ -195,7 +199,8 @@ touch the phone again until the session ends.
 | Sarvam 402 | The Sarvam account is out of credits. |
 | Sarvam 429 | Too many requests in a minute. Wait a few seconds. |
 | "Microphone blocked" | The browser blocked the mic. Chrome → the padlock → Site settings → Microphone → Allow. |
-| "Didn't catch that" repeats | Speak a little louder and closer. It stops recording after about a second of silence. |
+| "Didn't catch that" repeats | Speak a little louder and closer, right after the mic lights up. A clip with no speech in it is dropped on the phone, so it never costs an API call. |
+| "Speech to text failed (400) — …" | The line after the dash is Sarvam's own message, so read it out. Before giving up, the server retries the same clip in `transcribe` mode, then with no language hint, then on the older `saarika` model, and the message lists what each attempt said. |
 | Her words show up in Tamil script instead of English | `sttMode` in `lib/sarvam.ts` is set to `transcribe`; it ships as `translate`. |
 | No sound on iPhone Safari | Tap the mic once first (that unlocks audio), and check the silent switch. |
 | Vercel build fails / "No framework detected" | Set **Framework Preset = Next.js** and clear the Output Directory. |
