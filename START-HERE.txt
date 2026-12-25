@@ -1,0 +1,22 @@
+UDAN - START HERE
+=================
+
+1. Copy these files over your old udan project folder (keep the .git folder).
+   The old index.html and the Python file are not used any more - you can delete them.
+
+2. Put your Sarvam key in .env.local
+   - copy ".env.local.example" to ".env.local"
+   - open it and paste your key after the = sign
+   - it should look like:  SARVAM_API_KEY=sk_xxxxxxxxxxxx
+
+3. In the project folder, run:
+      npm install
+      npm run dev
+   Then open http://localhost:3000 in Chrome.
+
+4. On Vercel: Settings -> Environment Variables -> add SARVAM_API_KEY with the same key,
+   and Settings -> Build & Development Settings -> Framework Preset = Next.js.
+   Then redeploy.
+
+The full instructions, the demo script and the troubleshooting table are in README.md.
+Every Sarvam call is in lib/sarvam.ts - that is the only file you touch to change the voice or model.
