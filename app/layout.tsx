@@ -1,9 +1,38 @@
 import type { Metadata, Viewport } from "next";
+import { Inter, Sora, Noto_Sans_Tamil } from "next/font/google";
 import "./globals.css";
 
+/**
+ * Three families, self-hosted by next/font so nothing blocks the first paint:
+ * Sora for the display voice (wordmark, headings, big numbers, buttons),
+ * Inter for body copy and small labels, and Noto Sans Tamil for Tamil text so
+ * it looks designed instead of like a fallback.
+ */
+const display = Sora({
+  subsets: ["latin"],
+  weight: ["600", "700", "800"],
+  variable: "--font-display",
+  display: "swap",
+});
+
+const body = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-body",
+  display: "swap",
+});
+
+const tamil = Noto_Sans_Tamil({
+  subsets: ["tamil"],
+  weight: ["400", "600", "700"],
+  variable: "--font-tamil",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "Udan — Tamil voice gym coach",
-  description: "A hands-free Tamil voice coach for the gym. Say your goal, it builds the session and calls every set out loud.",
+  title: "Udan — voice gym coach",
+  description:
+    "A hands-free voice coach for the gym. Say your goal, it builds the session and calls every set out loud, in your language.",
   applicationName: "Udan",
 };
 
@@ -12,20 +41,12 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  themeColor: "#0A0C11",
+  themeColor: "#0c0910",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-          rel="stylesheet"
-        />
-      </head>
+    <html lang="en" className={`${display.variable} ${body.variable} ${tamil.variable}`}>
       <body>{children}</body>
     </html>
   );

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/apiError";
 import { transcribeAudio } from "@/lib/sarvam";
-import { DEFAULT_LANG, isLang } from "@/lib/lang";
+import { DEFAULT_LANG, isLang, type LangMode } from "@/lib/lang";
 import { clientIp, takeCall } from "@/lib/limits";
 
 export const runtime = "nodejs";
@@ -18,8 +18,10 @@ function filenameFor(type: string): string {
 /**
  * POST /api/stt
  * multipart form with one field: audio (a Blob from MediaRecorder).
- * Returns { transcript }. Sarvam's REST endpoint takes up to 30 seconds, so the
- * browser records in short chunks.
+ * Returns { transcript, language_code, language_probability }. Sarvam's REST
+ * endpoint takes up to 30 seconds, so the browser records in short chunks.
+ * With lang=auto the clip is sent with language_code=unknown and the language
+ * comes back in the response.
  */
 export async function POST(req: Request) {
   try {
@@ -43,8 +45,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ transcript: "", tooShort: true });
     }
 
+    // "auto" is a real Sarvam mode: language_code=unknown, and the response
+    // carries the language it heard plus a confidence.
     const rawLang = form.get("lang");
-    const lang = isLang(rawLang) ? rawLang : DEFAULT_LANG;
+    const lang: LangMode = rawLang === "auto" ? "auto" : isLang(rawLang) ? rawLang : DEFAULT_LANG;
     const result = await transcribeAudio(blob, filenameFor(blob.type || ""), lang);
     return NextResponse.json(result);
   } catch (err) {

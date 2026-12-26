@@ -1,4 +1,4 @@
-import type { Lang } from "./lang";
+import type { Lang, SpokenLang } from "./lang";
 import type { CatalogExercise, Equipment, MuscleGroup, Pattern } from "./types";
 
 /**
@@ -16,7 +16,7 @@ import type { CatalogExercise, Equipment, MuscleGroup, Pattern } from "./types";
  * lib/lines.ts. Nothing in the session logic changes.
  */
 
-type Names = Record<Lang, string>;
+type Names = Record<SpokenLang, string>;
 type Steps = { setup: string; move: string; avoid: string };
 
 function ex(
@@ -212,6 +212,7 @@ export function getExercise(id: string): CatalogExercise | undefined {
 }
 
 export function nameIn(ex: CatalogExercise, lang: Lang): string {
+  if (lang === "en") return nameEn(ex);
   return ex.name[lang] ?? ex.name.ta;
 }
 

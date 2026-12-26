@@ -371,12 +371,38 @@ All three return the same `{ error, detail, status }` shape as the Sarvam routes
 wrong, and none of them touch the Sarvam counter: database calls are not voice calls, so the daily cap in
 `lib/limits.ts` only ever counts `/api/stt`, `/api/tts`, `/api/plan` and `/api/coach`.
 
-## What's in it
+---
 
-- Hands-free Tamil voice coach: speak your goal, it builds the session and calls every set and rest out loud.
-- Five coach voices: Tamil, Hindi, Telugu, Kannada and Malayalam. The screen stays English.
-- Per-set timer you control by voice: say stop to pause it, say finish to move to the next exercise.
-- Every exercise card shows setup, movement and the one mistake to avoid, with an equipment drawing.
-- Optional camera form check: counts reps from your joints and calls out a few specific form faults. Runs in the browser, no server call.
-- Sessions are saved to Postgres and listed on a history screen, tied to the device. No login.
-- Cost guard on the voice endpoints, so a public link cannot drain the Sarvam credits.
+## 12. Language: auto-detect first, picker as override
+
+The "Auto" chip is selected by default. With it on, the clip goes to Sarvam with
+`language_code=unknown`, which is Sarvam's own auto-detect mode; the response carries the language it heard
+(`language_code`) and how sure it is (`language_probability`). Udan then switches the coach voice and the
+spoken lines to that language for the rest of the session and remembers it for the next one.
+
+- If the confidence is below 0.5, or the language is not one of the five voices in `lib/lang.ts`, Udan stays
+  in Tamil and says nothing about it on screen. No error, no fuss.
+- Tapping a language chip turns auto off for good until she taps Auto again.
+- The transcript is still English on screen: the STT call runs in `translate` mode, so whatever she speaks
+  comes back in English regardless of the detected language.
+
+## 13. Points, streaks and levels
+
+Everything is derived from the history that already exists, so points cannot drift from the sessions and
+nothing is awarded that she did not do. There is no separate score table.
+
+| Rule | Points |
+| --- | --- |
+| Finish a session | 25 |
+| Every set logged | 2 |
+| Streak bonus, once the streak is 2+ days | 5 per day in the current streak |
+
+Levels: First rep (0), Warm-up (120), Regular (300), Committed (550), Strong (900), Relentless (1400),
+Udan (2000). The next level is always shown as a real number of points away.
+
+Where it shows: a points/streak/level strip on the first screen (tap it to open history), a points card at
+the top of the history screen, and the reward moment when a session ends (points counted up, streak, next
+level, then the summary; tap the card to skip the count).
+
+With Postgres configured the numbers come from the server history (last 20 sessions). Without it they come
+from the browser copy (last 10 sessions), so the fallback still shows points.

@@ -1,4 +1,4 @@
-import type { Lang } from "./lang";
+import type { Lang, SpokenLang } from "./lang";
 
 /**
  * Camera form checks.
@@ -47,7 +47,7 @@ export type IssueId =
   | "elbow_drift"
   | "hip_sag";
 
-export const ISSUE_TEXT: Record<IssueId, Record<Lang, string>> = {
+export const ISSUE_TEXT: Record<IssueId, Record<SpokenLang, string>> = {
   knee_in: {
     ta: "முழங்கால் உள்ளே போகுது. கால் விரலை நோக்கி தள்ளுங்க.",
     hi: "Ghutne andar aa rahe hain. Unhe panje ki taraf dhakelo.",
@@ -118,7 +118,13 @@ export const ISSUE_EN: Record<IssueId, string> = {
   hip_sag: "Hips sagging",
 };
 
-export const NO_PERSON_TEXT: Record<Lang, string> = {
+/** English uses the ISSUE_EN wording that is already written for the screen. */
+export function issueText(issue: IssueId, lang: Lang): string {
+  if (lang === "en") return ISSUE_EN[issue] ?? "";
+  return ISSUE_TEXT[issue]?.[lang] ?? ISSUE_TEXT[issue]?.ta ?? "";
+}
+
+export const NO_PERSON_TEXT: Record<SpokenLang, string> = {
   ta: "கேமரால உங்கள தெரியல. கொஞ்சம் பின்னாடி நில்லுங்க.",
   hi: "Camera mein aap nahi dikh rahe. Thoda peeche khade ho jao.",
   te: "Camera lo meeru kanipistaledu. Konchem venakki nilabadandi.",

@@ -1,4 +1,4 @@
-import type { Lang } from "./lang";
+import type { SpokenLang } from "./lang";
 import type { Line } from "./lines";
 
 export type MuscleGroup = "legs" | "push" | "pull" | "core" | "full";
@@ -18,7 +18,7 @@ export type Pattern =
 export interface CatalogExercise {
   id: string;
   /** Spoken name in every supported language. */
-  name: Record<Lang, string>;
+  name: Record<SpokenLang, string>;
   group: MuscleGroup;
   equipment: Equipment;
   pattern: Pattern;

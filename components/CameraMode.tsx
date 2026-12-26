@@ -6,13 +6,14 @@ import {
   IssueDebouncer,
   ISSUE_EN,
   ISSUE_TEXT,
+  issueText,
   RepCounter,
   personVisible,
   type IssueId,
   type Landmarks,
 } from "@/lib/formChecks";
 import type { Lang } from "@/lib/lang";
-import { loadPoseLandmarker, openCamera, type PoseLandmarker } from "@/lib/pose";
+import { loadPoseLandmarker, openCamera, PoseError, type PoseLandmarker } from "@/lib/pose";
 
 type Status = "loading" | "running" | "unavailable";
 
@@ -62,6 +63,9 @@ export default function CameraMode({
   const counterRef = useRef(new RepCounter());
   const debouncerRef = useRef(new IssueDebouncer());
   const [status, setStatus] = useState<Status>("loading");
+  const [failure, setFailure] = useState<string | null>(null);
+  const [stage, setStage] = useState("Starting the camera…");
+  const [attempt, setAttempt] = useState(0);
   const [reps, setReps] = useState(0);
   const [cue, setCue] = useState<string | null>(null);
   const [personSeen, setPersonSeen] = useState(false);
@@ -74,12 +78,22 @@ export default function CameraMode({
 
     async function boot() {
       try {
-        const [stream, landmarker] = await Promise.all([openCamera(), loadPoseLandmarker()]);
+        // Camera first (that is the permission prompt), then the model, so a
+        // failure can name the stage it died in.
+        setStage("Asking for the camera…");
+        const stream = await openCamera();
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
         streamRef.current = stream;
+
+        setStage("Loading the pose model…");
+        const landmarker = await loadPoseLandmarker();
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         landmarkerRef.current = landmarker;
         const video = videoRef.current;
         if (video) {
@@ -90,8 +104,17 @@ export default function CameraMode({
         loop();
       } catch (err) {
         if (cancelled) return;
+        const reason =
+          err instanceof PoseError
+            ? err.message
+            : err instanceof Error && err.message
+              ? err.message
+              : "the camera could not start";
+        setFailure(reason);
         setStatus("unavailable");
-        onUnavailable(err instanceof Error ? err.message : "camera unavailable");
+        streamRef.current?.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        onUnavailable(reason);
       }
     }
 
@@ -157,7 +180,7 @@ export default function CameraMode({
             });
             const issue: IssueId | null = debouncerRef.current.update(issues, now);
             if (issue) {
-              const text = ISSUE_TEXT[issue]?.[lang] ?? ISSUE_TEXT[issue]?.ta ?? "";
+              const text = issueText(issue, lang);
               if (text) {
                 setCue(ISSUE_EN[issue]);
                 onCorrection({ en: ISSUE_EN[issue], ta: text });
@@ -187,12 +210,26 @@ export default function CameraMode({
       landmarkerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pattern, lang]);
+  }, [pattern, lang, attempt]);
 
   if (status === "unavailable") {
     return (
       <div className="camera-fallback">
-        Camera form check is off. The voice coach keeps working.
+        <strong>Camera form check is off.</strong>
+        <span className="camera-reason">{failure}</span>
+        <span className="camera-hint-line">The voice coach keeps working without it.</span>
+        <button
+          type="button"
+          className="btn btn-ghost btn-small"
+          onClick={() => {
+            setFailure(null);
+            setStatus("loading");
+            setStage("Starting the camera…");
+            setAttempt((n) => n + 1);
+          }}
+        >
+          Try the camera again
+        </button>
       </div>
     );
   }
@@ -205,7 +242,7 @@ export default function CameraMode({
         <div className="camera-badge">
           {status === "loading" ? "Starting camera…" : `${reps} / ${targetReps} reps`}
         </div>
-        {status === "loading" && <div className="camera-loading">Loading pose model…</div>}
+        {status === "loading" && <div className="camera-loading">{stage}</div>}
       </div>
       <div className="camera-foot">
         <span className="camera-hint">

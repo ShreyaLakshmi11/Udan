@@ -1,5 +1,5 @@
 import { nameEn, nameIn, alternativesFor, catalogForPrompt, getExercise } from "./exercises";
-import { isLang, type Lang } from "./lang";
+import { isLang, type Lang, type SpokenLang } from "./lang";
 import { line, patternCue } from "./lines";
 import { chatJson, hasSarvamKey, MODELS, SarvamError, type ChatMessage } from "./sarvam";
 import type {
@@ -81,7 +81,7 @@ function normalizePlan(raw: RawPlan, lang: Lang): SessionPlan | null {
   return {
     id: `plan_${Date.now()}`,
     title_en: String(raw.title_en || "Today's session").slice(0, 60),
-    title_spoken: String(raw.title_spoken || SPOKEN_TITLE[lang]).slice(0, 90),
+    title_spoken: String(raw.title_spoken || spokenTitle(lang)).slice(0, 90),
     focus_en: String(raw.focus_en || "Start easy, focus on form.").slice(0, 140),
     focus_spoken: String(raw.focus_spoken || "").slice(0, 160),
     blocks,
@@ -119,13 +119,19 @@ const GROUP_TITLES: Record<string, { en: string; focus_en: string }> = {
   full: { en: "Full body", focus_en: "Whole body in one session. Start easy." },
 };
 
-const SPOKEN_TITLE: Record<Lang, string> = {
+const SPOKEN_TITLE: Record<SpokenLang, string> = {
   ta: "இன்னிக்கு செஷன்",
   hi: "Aaj ka session",
   te: "Ee roju session",
   kn: "Ivattu session",
   ml: "Innu session",
 };
+
+/** English needs no translation: it speaks the English title. */
+function spokenTitle(lang: Lang): string {
+  if (lang === "en") return "Today's session";
+  return SPOKEN_TITLE[lang as SpokenLang] ?? SPOKEN_TITLE.ta;
+}
 
 export function fallbackPlan(goal: string, lang: Lang): SessionPlan {
   const group = detectGroup(goal);
@@ -134,7 +140,7 @@ export function fallbackPlan(goal: string, lang: Lang): SessionPlan {
   return {
     id: `plan_${Date.now()}`,
     title_en: meta.en,
-    title_spoken: SPOKEN_TITLE[lang] ?? SPOKEN_TITLE.ta,
+    title_spoken: spokenTitle(lang),
     focus_en: meta.focus_en,
     focus_spoken: "",
     blocks: ids.map((id, i) => {

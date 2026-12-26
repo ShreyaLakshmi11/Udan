@@ -1,4 +1,4 @@
-import { DEFAULT_LANG, langOption, type Lang } from "./lang";
+import { DEFAULT_LANG, langOption, type Lang, type SpokenLang } from "./lang";
 
 /**
  * Every line the coach says, written once per language.
@@ -52,7 +52,7 @@ const EN: Record<LineKey, string> = {
   startSet: "Timer started. Go.",
 };
 
-const SPOKEN: Record<Lang, Record<LineKey, string>> = {
+const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
   ta: {
     intro: "{title}. முதல் எக்ஸர்சைஸ் {ex}. {sets} செட், {reps} ரெப். ரெடியா?",
     nextSet: "ரெஸ்ட் முடிஞ்சது. {ex}, {set} வது செட், {reps} ரெப். ரெடியா?",
@@ -146,7 +146,7 @@ const SPOKEN: Record<Lang, Record<LineKey, string>> = {
 };
 
 /** One coaching cue per movement family, per language. Spoken, not shown. */
-const PATTERN_CUE: Record<Lang, Record<string, string>> = {
+const PATTERN_CUE: Record<SpokenLang, Record<string, string>> = {
   ta: {
     squat: "இடுப்பை பின்னாடி தள்ளி உக்காருங்க. முழங்கால் கால் விரலுக்கு மேல.",
     hinge: "முதுகை நேரா வச்சு, இடுப்பை பின்னாடி தள்ளுங்க.",
@@ -225,16 +225,34 @@ export function line(
   vars: Record<string, string | number> = {},
   varsEn: Record<string, string | number> = vars,
 ): Line {
-  const spokenTable = SPOKEN[lang] ?? SPOKEN[DEFAULT_LANG];
+  // English replies in English: the same words the screen already shows.
+  if (lang === "en") {
+    return { en: fill(EN[key], varsEn), ta: fill(EN[key], varsEn) };
+  }
+  const spokenTable = SPOKEN[lang as SpokenLang] ?? SPOKEN[DEFAULT_LANG as SpokenLang];
   return {
     en: fill(EN[key], varsEn),
-    ta: fill(spokenTable[key] ?? SPOKEN[DEFAULT_LANG][key], vars),
+    ta: fill(spokenTable[key] ?? SPOKEN[DEFAULT_LANG as SpokenLang][key], vars),
   };
 }
 
 /** The spoken coaching cue for a movement family, in her language. */
+const CUE_EN: Record<string, string> = {
+  squat: "Sit down between your feet, chest up, knees tracking out.",
+  hinge: "Push your hips back, keep the back flat, stand tall.",
+  press: "Elbows under the bar, press up, ribs down.",
+  pull: "Pull with your back, not your arms, and squeeze at the top.",
+  curl: "Elbows still, curl up, lower slowly.",
+  raise: "Small movement, no swinging, stop at shoulder height.",
+  core: "Brace your middle, keep breathing, stay steady.",
+  lunge: "Front knee over the foot, chest tall, push through the heel.",
+  calf: "Full stretch at the bottom, pause at the top.",
+  cardio: "Steady pace, breathe, keep the effort even.",
+};
+
 export function patternCue(lang: Lang, pattern: string): string {
-  const table = PATTERN_CUE[lang] ?? PATTERN_CUE[DEFAULT_LANG];
+  if (lang === "en") return CUE_EN[pattern] ?? CUE_EN.core;
+  const table = PATTERN_CUE[lang as SpokenLang] ?? PATTERN_CUE[DEFAULT_LANG as SpokenLang];
   return table[pattern] ?? table.core;
 }
 

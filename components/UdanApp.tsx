@@ -9,18 +9,21 @@ import PlanScreen from "./PlanScreen";
 import SessionScreen from "./SessionScreen";
 import SetupScreen from "./SetupScreen";
 import { getExercise, nameEn, nameIn } from "@/lib/exercises";
-import { DEFAULT_LANG, isLang, type Lang } from "@/lib/lang";
+import { DEFAULT_LANG, isLang, langFromCode, type Lang } from "@/lib/lang";
 import { line, type Line } from "@/lib/lines";
 import { speak, stopSpeaking, unlockAudio } from "@/lib/player";
-import { extensionForMime, VoiceRecorder } from "@/lib/recorder";
-import { newSessionId, saveSessionRemote } from "@/lib/historyApi";
+import { extensionForMime } from "@/lib/recorder";
+import { AlwaysListener, type Clip } from "@/lib/listener";
+import { newSessionId, loadRemoteHistory, saveSessionRemote } from "@/lib/historyApi";
 import { loadHistory, saveSession } from "@/lib/storage";
+import { localDay, pointsForSession, statsFrom, type GameInput } from "@/lib/gamify";
 import { toWav16kMono } from "@/lib/wav";
 import type { CoachResponse, HistoryEntry, SessionPlan, SessionState } from "@/lib/types";
 
 type Screen = "setup" | "plan" | "session" | "done" | "history";
 
 const LANG_KEY = "udan.lang.v1";
+const AUTO_KEY = "udan.lang.auto.v1";
 
 /** How long a set should take, from its target: holds use the seconds, reps get 4s each. */
 function durationForReps(reps: string): number {
@@ -54,13 +57,20 @@ export default function UdanApp() {
   const [cameraOn, setCameraOn] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [historyFrom, setHistoryFrom] = useState<"setup" | "done">("setup");
+  const [micPaused, setMicPaused] = useState(false);
+  const [langAuto, setLangAutoState] = useState(true);
+  const [remoteGames, setRemoteGames] = useState<GameInput[] | null>(null);
+  const [earned, setEarned] = useState(0);
 
   const stateRef = useRef<SessionState | null>(null);
   const micRef = useRef<MicState>("idle");
   const autoRef = useRef(true);
   const langRef = useRef<Lang>(DEFAULT_LANG);
+  const autoLangRef = useRef(true);
   const turnsRef = useRef<{ said: string; reply: string }[]>([]);
-  const recRef = useRef<VoiceRecorder | null>(null);
+  const listenRef = useRef<AlwaysListener | null>(null);
+  const clipBusyRef = useRef(false);
+  const orderRef = useRef(0);
   const restTimerRef = useRef<number | null>(null);
   const setTimerRef = useRef<number | null>(null);
   const setEndRef = useRef<number>(0);
@@ -82,6 +92,31 @@ export default function UdanApp() {
       /* storage blocked */
     }
 
+    try {
+      const auto = window.localStorage.getItem(AUTO_KEY);
+      if (auto === "off") {
+        setLangAutoState(false);
+        autoLangRef.current = false;
+      }
+    } catch {
+      /* storage blocked */
+    }
+
+    // Points come from the same history the history screen shows: the server
+    // when it is there, this browser when it is not.
+    void loadRemoteHistory().then((result) => {
+      if (!mountedRef.current) return;
+      if (result.configured && result.sessions.length > 0) {
+        setRemoteGames(
+          result.sessions.map((s) => ({
+            date: localDay(s.finishedAt),
+            sets: s.totalSets,
+            reps: s.totalReps,
+          })),
+        );
+      }
+    });
+
     fetch("/api/health")
       .then((r) => r.json())
       .then((d: { keyConfigured?: boolean }) => setKeyConfigured(Boolean(d.keyConfigured)))
@@ -91,7 +126,7 @@ export default function UdanApp() {
       mountedRef.current = false;
       if (restTimerRef.current) window.clearInterval(restTimerRef.current);
       if (setTimerRef.current) window.clearInterval(setTimerRef.current);
-      void recRef.current?.cancel();
+      void listenRef.current?.close();
       stopSpeaking();
     };
   }, []);
@@ -100,6 +135,29 @@ export default function UdanApp() {
     stateRef.current = next;
     setState(next);
   }, []);
+
+  function setLangAuto(next: boolean) {
+    autoLangRef.current = next;
+    setLangAutoState(next);
+    try {
+      window.localStorage.setItem(AUTO_KEY, next ? "on" : "off");
+    } catch {
+      /* storage blocked */
+    }
+  }
+
+  /** The language Sarvam heard, if we can speak it and it is confident. */
+  function adoptDetectedLanguage(code: string | undefined, confidence: number | null) {
+    if (!autoLangRef.current) return;
+    const detected = langFromCode(code);
+    const sure = confidence === null || confidence >= 0.5;
+    if (detected && sure) {
+      if (detected !== langRef.current) setLang(detected);
+      return;
+    }
+    // Not covered, or not sure: stay in Tamil and say nothing about it.
+    if (!detected && langRef.current !== DEFAULT_LANG) setLang(DEFAULT_LANG);
+  }
 
   function setLang(next: Lang) {
     langRef.current = next;
@@ -166,16 +224,20 @@ export default function UdanApp() {
     }, 250);
   }
 
+  /**
+   * A set is prepared, not started. The timer sits at full and waits for her to
+   * say "ready" (or tap the timer). Nothing counts down on its own, so a set she
+   * has not started yet never burns her time.
+   */
   function beginSet() {
     const s = stateRef.current;
     if (!s) return;
     const block = s.plan.blocks[s.block];
     const secs = durationForReps(block?.reps ?? "10");
+    clearSetTimer();
     setTimerTotal(secs);
     setTimerLeft(secs);
-    setTimerRunning(true);
-    setEndRefNow(secs);
-    tickSetTimer();
+    setTimerRunning(false);
   }
 
   function setEndRefNow(secs: number) {
@@ -248,10 +310,10 @@ export default function UdanApp() {
     setRestLeft(0);
     setRestTotal(0);
     setTimerRunning(false);
-    void recRef.current?.cancel();
-    recRef.current = null;
+    void listenRef.current?.close();
     changeMic("idle");
     setFinished(finalState);
+    setEarned(pointsForSession(finalState.log.length));
     setHistory(saveSession(finalState));
     // The browser copy is the fallback; this is the one a judge can open later.
     void saveSessionRemote(finalState, newSessionId(), langRef.current);
@@ -324,9 +386,10 @@ export default function UdanApp() {
     void say(l.ta);
   }
 
-  function onCameraUnavailable() {
-    setCameraOn(false);
-    setError("Camera form check is off. The voice coach keeps working.");
+  function onCameraUnavailable(reason: string) {
+    // Keep the panel mounted so the reason and the retry button stay on screen;
+    // the red bar carries the same words for anyone who scrolled past it.
+    setError(`Camera form check off: ${reason}. The voice coach keeps working.`);
   }
 
   function onToggleCamera() {
@@ -339,30 +402,34 @@ export default function UdanApp() {
 
   /* ---------- listening ---------- */
 
-  async function finishListening() {
-    const rec = recRef.current;
-    if (!rec || !rec.isRecording) return;
-    changeMic("thinking");
-    const clip = await rec.stop();
-    recRef.current = null;
-
+  async function handleClip(clip: Clip): Promise<void> {
+    if (clipBusyRef.current) return;
     if (!clip.blob || clip.blob.size < 1200 || !clip.hadSpeech) {
-      changeMic("idle");
-      setError("Didn't catch that. Speak right after the mic lights up.");
-      if (autoRef.current) window.setTimeout(() => void startListening(), 700);
+      changeMic("listening");
+      setHeard("");
+      if (clip.hadSpeech || clip.ms > 1200) {
+        setError("Didn't catch that. Speak a little closer to the phone.");
+      }
       return;
     }
 
+    clipBusyRef.current = true;
     try {
       changeMic("preparing");
       const converted = await toWav16kMono(clip.blob);
 
       const form = new FormData();
       form.append("audio", converted.blob, `clip.${extensionForMime(converted.mime)}`);
-      form.append("lang", langRef.current);
+      form.append("lang", autoLangRef.current ? "auto" : langRef.current);
 
       const res = await fetch("/api/stt", { method: "POST", body: form });
-      const data = (await res.json()) as { transcript?: string; error?: string; detail?: string };
+      const data = (await res.json()) as {
+        transcript?: string;
+        language_code?: string;
+        language_probability?: number | null;
+        error?: string;
+        detail?: string;
+      };
       if (!res.ok) {
         const detail = (data.detail || "").slice(0, 180);
         throw new Error(
@@ -370,42 +437,73 @@ export default function UdanApp() {
         );
       }
 
+      adoptDetectedLanguage(data.language_code, data.language_probability ?? null);
+
       const text = (data.transcript || "").trim();
       if (!text) {
-        changeMic("idle");
+        changeMic("listening");
         setError("Heard the audio, but no words came back. Try again, a little louder.");
         return;
       }
       await handleSaid(text);
     } catch (err) {
       if (!mountedRef.current) return;
-      changeMic("idle");
+      changeMic("listening");
       setError(err instanceof Error ? err.message : "Couldn't hear that.");
+    } finally {
+      clipBusyRef.current = false;
+      if (mountedRef.current && micRef.current !== "speaking" && micRef.current !== "thinking") {
+        changeMic("listening");
+      }
     }
   }
 
-  async function startListening() {
+  /** Opens the mic once for the session. After that it listens on its own. */
+  async function startListening(): Promise<void> {
     const current = stateRef.current;
     if (!current || current.phase === "done") return;
-    if (recRef.current?.isRecording) return;
-    if (micRef.current === "thinking" || micRef.current === "speaking" || micRef.current === "preparing") return;
-
-    if (!VoiceRecorder.supported()) {
+    if (!AlwaysListener.supported()) {
       setError("This browser can't use the mic. Open it in Chrome.");
+      changeMic("idle");
       return;
     }
 
-    setError(null);
+    if (!listenRef.current) {
+      const listener = new AlwaysListener();
+      listener.onLevel = (l) => setLevel(l);
+      listener.onState = (state, reason) => {
+        if (!mountedRef.current) return;
+        if (state === "paused") {
+          setMicPaused(true);
+          changeMic("idle");
+          setError(
+            reason === "needs-tap"
+              ? "The phone paused the mic. Tap the mic to start listening again."
+              : "The phone paused the mic while the screen was off. Tap the mic to resume.",
+          );
+        } else if (state === "listening") {
+          setMicPaused(false);
+          if (micRef.current !== "thinking" && micRef.current !== "speaking" && micRef.current !== "preparing") {
+            changeMic("listening");
+          }
+        } else if (state === "idle") {
+          changeMic("idle");
+        }
+      };
+      listener.onClip = (clip) => void handleClip(clip);
+      listener.onError = (msg) => {
+        if (mountedRef.current) setError(msg);
+      };
+      listenRef.current = listener;
+    }
+
     try {
-      const rec = new VoiceRecorder();
-      rec.onLevel = (l) => setLevel(l);
-      rec.onAutoStop = () => void finishListening();
-      recRef.current = rec;
-      await rec.start();
+      await listenRef.current.open();
+      setMicPaused(false);
       changeMic("listening");
     } catch {
       changeMic("idle");
-      setError("Microphone blocked. Allow it in your browser settings and try again.");
+      setError("Microphone blocked. Allow it in your browser settings, then tap the mic.");
     }
   }
 
@@ -473,26 +571,33 @@ export default function UdanApp() {
   /* ---------- controls ---------- */
 
   function onMic() {
-    if (micRef.current === "listening") {
-      void finishListening();
-      return;
-    }
+    const listener = listenRef.current;
     if (micRef.current === "speaking") {
       stopSpeaking();
-      changeMic("idle");
-      if (autoRef.current) void startListening();
+      if (listener?.isOpen) changeMic("listening");
       return;
     }
     if (micRef.current === "thinking" || micRef.current === "preparing") return;
-    void startListening();
+
+    // One tap is the whole fallback: resume a paused mic, send what is being
+    // heard, or start listening now.
+    if (micPaused || !listener?.isOpen) {
+      void startListening();
+      return;
+    }
+    if (listener.isCapturing) {
+      listener.flush();
+      return;
+    }
+    listener.forceCapture();
   }
 
   async function quickAction(action: "skip" | "finish") {
     const current = stateRef.current;
     if (!current) return;
-    if (recRef.current?.isRecording) {
-      await recRef.current.cancel();
-      recRef.current = null;
+    if (listenRef.current?.isCapturing) {
+      listenRef.current.flush();
+      await new Promise((r) => window.setTimeout(r, 250));
     }
     changeMic("thinking");
     setError(null);
@@ -525,9 +630,8 @@ export default function UdanApp() {
   }
 
   function onRepeat() {
-    if (recRef.current?.isRecording) {
-      void recRef.current.cancel();
-      recRef.current = null;
+    if (listenRef.current?.isCapturing) {
+      listenRef.current.flush();
       changeMic("idle");
     }
     if (coach) void say(coach.ta);
@@ -537,7 +641,7 @@ export default function UdanApp() {
     const next = !autoRef.current;
     autoRef.current = next;
     setAuto(next);
-    if (!next && recRef.current?.isRecording) void finishListening();
+    if (!next && listenRef.current?.isCapturing) listenRef.current.flush();
   }
 
   function openHistory(from: "setup" | "done") {
@@ -560,6 +664,18 @@ export default function UdanApp() {
     setTimerRunning(false);
   }
 
+  // Forward slides in from the right, back slides in from the left.
+  const order: Record<Screen, number> = { setup: 0, plan: 1, session: 2, done: 3, history: 4 };
+  const dir = order[screen] >= orderRef.current ? "fwd" : "back";
+  orderRef.current = order[screen];
+
+  const localGames: GameInput[] = history.map((h) => ({
+    date: localDay(h.date),
+    sets: h.totalSets,
+    reps: h.totalReps,
+  }));
+  const gameStats = statsFrom(remoteGames ?? localGames);
+
   /* ---------- render ---------- */
 
   return (
@@ -571,6 +687,7 @@ export default function UdanApp() {
         </div>
       </header>
 
+      <div className="screen-enter" key={screen} data-dir={dir}>
       {screen === "setup" && (
         <SetupScreen
           goal={goal}
@@ -583,6 +700,9 @@ export default function UdanApp() {
           onError={setError}
           lang={lang}
           setLang={setLang}
+          langAuto={langAuto}
+          setLangAuto={setLangAuto}
+          stats={gameStats}
           onHistory={() => openHistory("setup")}
         />
       )}
@@ -612,6 +732,7 @@ export default function UdanApp() {
           onSay={(text) => void handleSaid(text)}
           onToggleAuto={onToggleAuto}
           onTimerToggle={onTimerToggle}
+          micPaused={micPaused}
           cameraOn={cameraOn && !restLeft}
           onToggleCamera={onToggleCamera}
           camera={
@@ -631,12 +752,19 @@ export default function UdanApp() {
       )}
 
       {screen === "done" && finished && (
-        <DoneScreen state={finished} onNew={onNewSession} onHistory={() => openHistory("done")} />
+        <DoneScreen
+          state={finished}
+          earned={earned}
+          stats={gameStats}
+          onNew={onNewSession}
+          onHistory={() => openHistory("done")}
+        />
       )}
 
       {screen === "history" && (
         <HistoryScreen onBack={() => setScreen(historyFrom === "done" && finished ? "done" : "setup")} />
       )}
+      </div>
     </main>
   );
 }

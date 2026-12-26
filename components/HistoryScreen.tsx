@@ -5,6 +5,10 @@ import { getExercise, nameEn } from "@/lib/exercises";
 import { displayName, saveDisplayName } from "@/lib/device";
 import { loadRemoteHistory, loadRemoteSession } from "@/lib/historyApi";
 import { loadHistory } from "@/lib/storage";
+import { localDay, statsFrom } from "@/lib/gamify";
+import ShareButton from "./ShareButton";
+import StreakFlame from "./StreakFlame";
+import CountUp from "./CountUp";
 
 /**
  * The history screen. Server history first; if there is no database on this
@@ -128,6 +132,7 @@ export default function HistoryScreen({ onBack }: { onBack: () => void }) {
   }
 
   const total = rows.reduce((n, r) => n + r.reps, 0);
+  const stats = statsFrom(rows.map((r) => ({ date: localDay(r.when), sets: r.sets, reps: r.reps })));
 
   return (
     <div>
@@ -137,6 +142,44 @@ export default function HistoryScreen({ onBack }: { onBack: () => void }) {
           ? "Every finished session is saved on the server, tied to this device. No login, nothing to remember."
           : "Every finished session is saved on this device. Add a database on Vercel and the same list follows you across browsers."}
       </p>
+
+      {rows.length > 0 && (
+        <div className="score-card">
+          <div className="score-card-row">
+            <div>
+              <div className="score-num"><CountUp to={stats.points} /></div>
+              <div className="score-cap">POINTS</div>
+            </div>
+            <div>
+              <div className="score-num">
+                <StreakFlame streak={stats.streak} />
+                {stats.streak}
+              </div>
+              <div className="score-cap">DAY STREAK</div>
+            </div>
+            <div>
+              <div className="score-num">
+                {stats.level}
+                <em> · {stats.levelName}</em>
+              </div>
+              <div className="score-cap">LEVEL</div>
+            </div>
+          </div>
+          <div className="reward-bar" style={{ marginTop: 12 }}>
+            <span
+              style={{
+                width: `${stats.levelSpan > 0 ? Math.min(100, Math.round((stats.intoLevel / stats.levelSpan) * 100)) : 100}%`,
+              }}
+            />
+          </div>
+          <div className="score-next">
+            {stats.nextName ? `${stats.toNext} points to ${stats.nextName}` : "Top level reached"}
+          </div>
+          <div className="score-share">
+            <ShareButton stats={stats} />
+          </div>
+        </div>
+      )}
 
       <div className="card">
         <div className="field-label">Training as</div>
@@ -209,7 +252,9 @@ export default function HistoryScreen({ onBack }: { onBack: () => void }) {
             <span className="muted">{prettyDate(row.when)}</span>
           </div>
           <div className="hist-meta">
-            <span>{row.sets} sets</span>
+            <span>
+              {row.sets} {row.sets === 1 ? "set" : "sets"}
+            </span>
             <span className="sep">·</span>
             <span>{row.reps} reps</span>
             {row.minutes !== null && (

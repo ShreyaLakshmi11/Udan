@@ -1,9 +1,13 @@
 "use client";
 
 import LangPicker from "./LangPicker";
+import VoiceLoop from "./VoiceLoop";
+import Ring from "./Ring";
+import StreakFlame from "./StreakFlame";
 import VoiceInput from "./VoiceInput";
 import type { Lang } from "@/lib/lang";
 import type { HistoryEntry } from "@/lib/types";
+import type { GameStats } from "@/lib/gamify";
 
 const QUICK_GOALS = [
   "Leg day, 40 min",
@@ -24,6 +28,9 @@ export default function SetupScreen({
   onError,
   lang,
   setLang,
+  langAuto,
+  setLangAuto,
+  stats,
   onHistory,
 }: {
   goal: string;
@@ -36,6 +43,9 @@ export default function SetupScreen({
   onError: (m: string) => void;
   lang: Lang;
   setLang: (l: Lang) => void;
+  langAuto: boolean;
+  setLangAuto: (auto: boolean) => void;
+  stats: GameStats;
   onHistory: () => void;
 }) {
   const last = history[history.length - 1];
@@ -48,10 +58,8 @@ export default function SetupScreen({
           <br />
           Udan <span>builds it</span>.
         </h1>
-        <p className="hero-sub">
-          A voice coach for the gym, in your language. State your goal and it builds the session, calls
-          every set and rest out loud, and logs your reps by voice. Your hands never leave the bar.
-        </p>
+        <VoiceLoop />
+        <p className="hero-line">Hands-free. In your language.</p>
       </div>
 
       {!keyConfigured && (
@@ -66,7 +74,31 @@ export default function SetupScreen({
 
       {error && <div className="banner error">{error}</div>}
 
-      <LangPicker value={lang} onChange={setLang} />
+      {stats.sessions > 0 && (
+        <button type="button" className="score-strip" onClick={onHistory}>
+          <span className="score-main">
+            <strong>{stats.points}</strong> points
+          </span>
+          <span className="score-dot">·</span>
+          <span className={`score-streak${stats.streak > 1 ? " hot" : ""}`}>
+            <StreakFlame streak={stats.streak} />
+            {stats.streak >= 1 ? `${stats.streak}-day streak` : "no streak yet"}
+          </span>
+          <span className="score-dot">·</span>
+          <span className="score-level">
+            <Ring
+              value={stats.levelSpan > 0 ? stats.intoLevel / stats.levelSpan : 1}
+              size={26}
+              stroke={3}
+            >
+              <span className="score-ring-num">{stats.level}</span>
+            </Ring>
+            <span>{stats.levelName}</span>
+          </span>
+        </button>
+      )}
+
+      <LangPicker value={lang} onChange={setLang} langAuto={langAuto} setLangAuto={setLangAuto} compact />
 
       <div className="card">
         <label className="field-label" htmlFor="goal">
@@ -110,10 +142,18 @@ export default function SetupScreen({
       )}
 
       {!last && (
-        <div className="history-note">
+        <div className="hist-link-row">
           <button type="button" className="link-btn" onClick={onHistory}>
             See your history
           </button>
+        </div>
+      )}
+
+      {building && (
+        <div className="skeleton-card" aria-hidden="true">
+          <span />
+          <span />
+          <span />
         </div>
       )}
 

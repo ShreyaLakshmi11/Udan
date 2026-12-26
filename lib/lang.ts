@@ -7,7 +7,13 @@
  * and lib/exercises.ts. No session logic changes.
  */
 
-export type Lang = "ta" | "hi" | "te" | "kn" | "ml";
+export type Lang = "ta" | "hi" | "te" | "kn" | "ml" | "en";
+
+/**
+ * "auto" means: send the clip with language_code=unknown and let Saaras tell us
+ * what she spoke. The picker is then an override, not a requirement.
+ */
+export type LangMode = Lang | "auto";
 
 export interface LangOption {
   id: Lang;
@@ -68,7 +74,23 @@ export const LANGS: LangOption[] = [
     promptName: "Malayalam",
     script: "Malayalam script",
   },
+  {
+    id: "en",
+    label: "English",
+    native: "English",
+    code: "en-IN",
+    // Bulbul v3 speakers are language-agnostic: the same voice reads en-IN.
+    speaker: "ishita",
+    promptName: "English",
+    script: "Latin script",
+  },
 ];
+
+/**
+ * The languages that have their own written lines. English speaks the English
+ * text it already shows on screen, so it needs no column of its own.
+ */
+export type SpokenLang = Exclude<Lang, "en">;
 
 export const DEFAULT_LANG: Lang = "ta";
 
@@ -78,4 +100,12 @@ export function isLang(value: unknown): value is Lang {
 
 export function langOption(lang: Lang): LangOption {
   return LANGS.find((l) => l.id === lang) ?? LANGS[0];
+}
+
+/** BCP-47 code -> a voice we have. Anything else (English, Bengali, ...) is null. */
+export function langFromCode(code: string | null | undefined): Lang | null {
+  if (!code) return null;
+  const short = code.split("-")[0].toLowerCase();
+  const found = LANGS.find((l) => l.id === short || l.code.toLowerCase() === code.toLowerCase());
+  return found ? found.id : null;
 }

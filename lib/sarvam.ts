@@ -16,7 +16,7 @@
  * It is never sent to the browser. Only the /api routes import this file.
  */
 
-import { DEFAULT_LANG, langOption, type Lang } from "./lang";
+import { DEFAULT_LANG, langOption, type Lang, type LangMode } from "./lang";
 
 const BASE_URL = process.env.SARVAM_BASE_URL || "https://api.sarvam.ai";
 
@@ -100,13 +100,15 @@ async function readError(res: Response): Promise<string> {
 async function sttOnce(
   audio: Blob,
   filename: string,
-  lang: Lang,
-): Promise<{ transcript: string; language_code: string; model: string; mode: string }> {
+  lang: LangMode,
+): Promise<{ transcript: string; language_code: string; language_probability: number | null; model: string; mode: string }> {
   const form = new FormData();
   form.append("file", audio, filename);
   form.append("model", MODELS.stt);
   form.append("mode", MODELS.sttMode);
-  form.append("language_code", langOption(lang).code);
+  // "unknown" is Sarvam's auto-detect: it reports the language it heard, with a
+  // confidence, in the response.
+  form.append("language_code", lang === "auto" ? "unknown" : langOption(lang).code);
 
   const res = await fetch(`${BASE_URL}/speech-to-text`, {
     method: "POST",
@@ -123,10 +125,15 @@ async function sttOnce(
     );
   }
 
-  const data = (await res.json()) as { transcript?: string; language_code?: string };
+  const data = (await res.json()) as {
+    transcript?: string;
+    language_code?: string | null;
+    language_probability?: number | null;
+  };
   return {
     transcript: (data.transcript || "").trim(),
-    language_code: data.language_code || langOption(lang).code,
+    language_code: data.language_code || (lang === "auto" ? "" : langOption(lang).code),
+    language_probability: typeof data.language_probability === "number" ? data.language_probability : null,
     model: MODELS.stt,
     mode: MODELS.sttMode,
   };
@@ -144,8 +151,14 @@ async function sttOnce(
 export async function transcribeAudio(
   audio: Blob,
   filename = "clip.wav",
-  lang: Lang = DEFAULT_LANG,
-): Promise<{ transcript: string; language_code: string; model: string; mode: string }> {
+  lang: LangMode = DEFAULT_LANG,
+): Promise<{
+  transcript: string;
+  language_code: string;
+  language_probability: number | null;
+  model: string;
+  mode: string;
+}> {
   try {
     return await sttOnce(audio, filename, lang);
   } catch (err) {

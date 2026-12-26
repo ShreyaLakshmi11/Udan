@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Ring from "./Ring";
+import Mascot, { type MascotState } from "./Mascot";
 import EquipmentIcon from "./EquipmentIcon";
 import MicButton, { type MicState } from "./MicButton";
 import { GROUP_EN, getExercise, nameEn } from "@/lib/exercises";
@@ -36,6 +38,7 @@ export default function SessionScreen({
   cameraOn,
   onToggleCamera,
   camera,
+  micPaused,
 }: {
   state: SessionState;
   coach: Line | null;
@@ -59,6 +62,7 @@ export default function SessionScreen({
   cameraOn: boolean;
   onToggleCamera: () => void;
   camera: ReactNode;
+  micPaused: boolean;
 }) {
   const [typed, setTyped] = useState("");
   const block = state.plan.blocks[state.block];
@@ -72,8 +76,10 @@ export default function SessionScreen({
   const timerPct = timerTotal > 0 ? Math.round(((timerTotal - timerLeft) / timerTotal) * 100) : 0;
 
   const label =
-    mic === "listening"
-      ? "Listening… speak"
+    micPaused
+      ? "Mic paused. Tap to resume"
+      : mic === "listening"
+      ? "Listening — just talk"
       : mic === "preparing"
         ? "Preparing audio…"
         : mic === "thinking"
@@ -83,7 +89,7 @@ export default function SessionScreen({
             : resting
               ? `Rest ${restLeft}s`
               : auto
-                ? "Tap the mic and talk"
+                ? "Listening — just talk"
                 : "Hands-free off";
 
   function send() {
@@ -107,7 +113,7 @@ export default function SessionScreen({
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
       <div className="session-top">
-        <div className="progress-wrap">
+        <div className={`progress-wrap${pct >= 100 ? " full" : ""}`}>
           <div className="progress-fill" style={{ width: `${pct}%` }} />
         </div>
         <div className="counter">
@@ -117,7 +123,7 @@ export default function SessionScreen({
 
       {error && <div className="banner error">{error}</div>}
 
-      <div className="exercise-card">
+      <div className="exercise-card" key={`card-${state.block}`}>
         <div className="exercise-head">
           <div className="exercise-head-main">
             <div className="exercise-kicker">{resting ? `REST · ${restLeft}s` : "NOW"}</div>
@@ -135,7 +141,7 @@ export default function SessionScreen({
 
         <div className="dose-row">
           <div className="dose">
-            <div className="dose-num">
+            <div className="dose-num" key={`set-${state.set}`}>
               {state.set}
               <em>/{block.sets}</em>
             </div>
@@ -156,7 +162,7 @@ export default function SessionScreen({
         </div>
 
         {!resting && timerTotal > 0 && (
-          <div className="timer-row">
+          <div className={`timer-row${timerRunning ? " running" : ""}`}>
             <button
               type="button"
               className={`timer-btn${timerRunning ? " on" : ""}`}
@@ -175,12 +181,11 @@ export default function SessionScreen({
               )}
             </button>
             <div className="timer-main">
-              <div className="timer-num">{mmss(timerLeft)}</div>
-              <div className="timer-bar">
-                <span style={{ width: `${timerPct}%` }} />
-              </div>
+              <Ring value={timerTotal > 0 ? timerLeft / timerTotal : 0} size={54} stroke={4} tone={timerRunning ? "accent" : "ok"}>
+                <span className="timer-num">{mmss(timerLeft)}</span>
+              </Ring>
             </div>
-            <span className="timer-label">{timerRunning ? "SET TIMER" : "PAUSED"}</span>
+            <span className="timer-label">{timerRunning ? "SET TIMER" : "SAY READY"}</span>
           </div>
         )}
 
@@ -202,6 +207,23 @@ export default function SessionScreen({
 
       {cameraOn && camera}
 
+      <div className="mascot-row">
+        <Mascot
+          state={
+            (mic === "listening"
+              ? "listening"
+              : mic === "thinking" || mic === "preparing"
+                ? "thinking"
+                : mic === "speaking"
+                  ? "speaking"
+                  : resting
+                    ? "rest"
+                    : "idle") as MascotState
+          }
+          size={56}
+        />
+      </div>
+
       <div className="talk">
         {heard && <div className="bubble said">{heard}</div>}
         {coach && <div className="bubble coach">{coach.en}</div>}
@@ -210,6 +232,27 @@ export default function SessionScreen({
       <div className="dock">
         <MicButton state={mic} level={level} restPct={restPct} onClick={onMic} />
         <div className="mic-label">{mic === "idle" && !resting ? <strong>{label}</strong> : label}</div>
+
+        <div className={`listen-row${micPaused ? " paused" : ""}`}>
+          <span className="level-meter" aria-hidden="true">
+            <span style={{ width: `${Math.max(3, Math.round(level * 100))}%` }} />
+          </span>
+          <span className="listen-note">
+            {micPaused
+              ? "The phone paused the mic. One tap brings it back."
+              : mic === "listening"
+                ? auto
+                  ? "Always listening · no tap needed"
+                  : "Tap the mic, then talk"
+                : mic === "speaking"
+                  ? "Playing the coach"
+                  : mic === "thinking" || mic === "preparing"
+                    ? "Working on what you said"
+                    : resting
+                      ? "Rest. It listens again when the set starts"
+                      : "Mic idle"}
+          </span>
+        </div>
 
         <div className="actions">
           <button type="button" className="btn btn-ghost btn-small" onClick={onRepeat}>

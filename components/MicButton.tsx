@@ -57,6 +57,11 @@ export default function MicButton({
       <button
         type="button"
         className={`mic-btn ${state}${state === "idle" ? " idle-pulse" : ""}`}
+        style={
+          state === "listening"
+            ? ({ transform: `scale(${(1 + Math.min(0.12, level * 0.12)).toFixed(3)})` } as CSSProperties)
+            : undefined
+        }
         onClick={onClick}
         disabled={disabled}
         aria-label={state === "listening" ? "Stop listening" : "Start listening"}
