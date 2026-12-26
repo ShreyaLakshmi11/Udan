@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import CameraMode from "./CameraMode";
 import DoneScreen from "./DoneScreen";
 import HistoryScreen from "./HistoryScreen";
+import Kinetic from "./Kinetic";
 import { type MicState } from "./MicButton";
 import PlanScreen from "./PlanScreen";
 import SessionScreen from "./SessionScreen";
@@ -682,7 +683,7 @@ export default function UdanApp() {
     <main className="app" data-mic={mic} data-screen={screen} data-lang={lang}>
       <header className="topbar">
         <div className="brand">
-          <span className="brand-mark">Udan</span>
+          <span className="brand-mark"><Kinetic text="Udan" step={40} /></span>
           <span className="brand-sub">Voice coach</span>
         </div>
       </header>

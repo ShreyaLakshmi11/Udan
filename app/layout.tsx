@@ -1,16 +1,16 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Sora, Noto_Sans_Tamil } from "next/font/google";
+import { Bricolage_Grotesque, Inter, Noto_Sans_Tamil } from "next/font/google";
 import "./globals.css";
 
 /**
  * Three families, self-hosted by next/font so nothing blocks the first paint:
- * Sora for the display voice (wordmark, headings, big numbers, buttons),
+ * Bricolage Grotesque for the display voice (wordmark, headings, big numbers),
  * Inter for body copy and small labels, and Noto Sans Tamil for Tamil text so
  * it looks designed instead of like a fallback.
  */
-const display = Sora({
+const display = Bricolage_Grotesque({
   subsets: ["latin"],
-  weight: ["600", "700", "800"],
+  weight: ["500", "600", "700", "800"],
   variable: "--font-display",
   display: "swap",
 });

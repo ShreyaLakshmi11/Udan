@@ -9,6 +9,7 @@ import ShareButton from "./ShareButton";
 import Confetti from "./Confetti";
 import Mascot from "./Mascot";
 import { levelFor } from "@/lib/gamify";
+import Kinetic from "./Kinetic";
 
 export default function DoneScreen({
   state,
@@ -47,7 +48,7 @@ export default function DoneScreen({
           <div className="levelup-hint">Tap to continue</div>
         </div>
       )}
-      <h1 className="screen-title">Session done</h1>
+      <h1 className="screen-title"><Kinetic text="Session done" /></h1>
       <p className="screen-sub">
         Good work. Saved to your history. Next session starts a little harder than this one.
       </p>

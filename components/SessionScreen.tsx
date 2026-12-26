@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Ring from "./Ring";
 import Mascot, { type MascotState } from "./Mascot";
+import Words from "./Words";
 import EquipmentIcon from "./EquipmentIcon";
 import MicButton, { type MicState } from "./MicButton";
 import { GROUP_EN, getExercise, nameEn } from "@/lib/exercises";
@@ -226,7 +227,7 @@ export default function SessionScreen({
 
       <div className="talk">
         {heard && <div className="bubble said">{heard}</div>}
-        {coach && <div className="bubble coach">{coach.en}</div>}
+        {coach && <div className="bubble coach"><Words text={coach.en} /></div>}
       </div>
 
       <div className="dock">

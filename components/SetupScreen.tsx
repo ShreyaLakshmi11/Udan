@@ -4,6 +4,8 @@ import LangPicker from "./LangPicker";
 import VoiceLoop from "./VoiceLoop";
 import Ring from "./Ring";
 import StreakFlame from "./StreakFlame";
+import Kinetic from "./Kinetic";
+import Marquee from "./Marquee";
 import VoiceInput from "./VoiceInput";
 import type { Lang } from "@/lib/lang";
 import type { HistoryEntry } from "@/lib/types";
@@ -54,9 +56,11 @@ export default function SetupScreen({
     <div>
       <div className="hero">
         <h1 className="hero-title">
-          Say your workout.
+          <span className="hero-line-1">Say your workout.</span>
           <br />
-          Udan <span>builds it</span>.
+          <span className="hero-line-2">
+            Udan <span className="hero-accent">builds it.</span>
+          </span>
         </h1>
         <VoiceLoop />
         <p className="hero-line">Hands-free. In your language.</p>
@@ -73,6 +77,18 @@ export default function SetupScreen({
       )}
 
       {error && <div className="banner error">{error}</div>}
+
+      {stats.sessions > 0 && (
+        <Marquee
+          items={[
+            `${stats.points} points`,
+            `${stats.streak}-day streak`,
+            `level ${stats.level} ${stats.levelName}`,
+            `${stats.sessions} sessions`,
+            `${stats.sets} sets`,
+          ]}
+        />
+      )}
 
       {stats.sessions > 0 && (
         <button type="button" className="score-strip" onClick={onHistory}>

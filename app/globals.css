@@ -2765,3 +2765,656 @@ main.app::before {
 .reward-level-row {
   font-family: var(--latin);
 }
+
+/* ============================================================================
+   Light, bright base: warm paper ground, cards floating on top, room colours
+   lifted so they read on light instead of glowing in the dark.
+   ========================================================================== */
+
+:root {
+  --bg: #fdf8f2;
+  --bg-2: #fff3e6;
+  --surface: #ffffff;
+  --surface-2: #fffaf4;
+  --surface-3: #fdeee0;
+  --line: rgba(45, 27, 20, 0.1);
+  --line-strong: rgba(45, 27, 20, 0.18);
+  --text: #1d1310;
+  --muted: #6a5750;
+  --muted-2: #8d7a72;
+  --accent: #e07b00;
+  --accent-2: #e2481f;
+  --accent-soft: rgba(224, 123, 0, 0.12);
+  --violet: #6d28d9;
+  --violet-2: #7c3aed;
+  --sky: #0369a1;
+  --rose: #d61f69;
+  --cool: #0d9488;
+  --ok: #0f9d63;
+  --bg-glow: rgba(224, 123, 0, 0.1);
+}
+
+html,
+body {
+  background:
+    radial-gradient(120% 70% at 6% -8%, rgba(255, 196, 92, 0.5), transparent 60%),
+    radial-gradient(100% 60% at 100% 0%, rgba(255, 150, 120, 0.34), transparent 58%),
+    radial-gradient(120% 70% at 50% 112%, rgba(167, 139, 250, 0.22), transparent 62%),
+    linear-gradient(180deg, #fffaf3 0%, #fdf6ee 55%, #fbf3ea 100%);
+  background-attachment: fixed;
+  color: var(--text);
+}
+
+main.app::before {
+  opacity: 0.55;
+}
+
+main.app[data-screen="setup"] { --room-a: #f59e0b; --room-b: #ea580c; --room-ink: #b45309; --room-glow: rgba(245, 158, 11, 0.3); }
+main.app[data-screen="plan"] { --room-a: #a78bfa; --room-b: #f472b6; --room-ink: #6d28d9; --room-glow: rgba(167, 139, 250, 0.32); }
+main.app[data-screen="session"] { --room-a: #fb7185; --room-b: #fb923c; --room-ink: #be123c; --room-glow: rgba(251, 113, 133, 0.3); }
+main.app[data-screen="done"] { --room-a: #34d399; --room-b: #fbbf24; --room-ink: #047857; --room-glow: rgba(52, 211, 153, 0.3); }
+main.app[data-screen="history"] { --room-a: #38bdf8; --room-b: #a78bfa; --room-ink: #0369a1; --room-glow: rgba(56, 189, 248, 0.3); }
+
+/* The gradient lives on each letter: the wordmark is animated letter by letter,
+   so a clip on the wrapper would hide them. */
+.brand-mark {
+  color: var(--text);
+}
+
+.brand-mark .kinetic-letter {
+  background: linear-gradient(100deg, #ea580c, #f59e0b 35%, #d61f69 70%, #6d28d9 100%);
+  background-size: 420% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: letter-rise 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    ink-shift 7s ease-in-out infinite;
+}
+
+@keyframes ink-shift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+.brand-sub { color: var(--muted-2); }
+
+.topbar { border-bottom: 1px solid rgba(45, 27, 20, 0.08); }
+
+.hero-title { color: var(--text); }
+.hero-title span { color: inherit; }
+.hero-accent { color: var(--room-ink, var(--accent)); }
+
+.hero-title .hero-accent .kinetic-letter {
+  background: linear-gradient(100deg, var(--room-ink), var(--room-a) 45%, var(--room-ink));
+  background-size: 320% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: letter-rise 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    ink-shift 6s ease-in-out infinite;
+}
+
+.hero-title .hero-accent { color: var(--room-ink, var(--accent)); }
+
+.card,
+.voice-loop,
+.score-strip,
+.score-card,
+.exercise-card {
+  background: linear-gradient(160deg, #ffffff, color-mix(in srgb, var(--room-a, #f59e0b) 8%, #ffffff) 100%);
+  border: 1px solid color-mix(in srgb, var(--room-ink, #b45309) 18%, transparent);
+  box-shadow: 0 10px 26px -16px rgba(45, 27, 20, 0.35), 0 1px 0 rgba(255, 255, 255, 0.9) inset;
+  color: var(--text);
+}
+
+.exercise-card {
+  background: linear-gradient(160deg, #ffffff, color-mix(in srgb, var(--room-a, #fb7185) 12%, #ffffff) 100%);
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, var(--room-a, #fbbf24), var(--room-b, #ea580c));
+  color: #26120a;
+  box-shadow: 0 12px 24px -14px color-mix(in srgb, var(--room-b, #ea580c) 75%, transparent);
+}
+
+.btn-ghost {
+  background: rgba(255, 255, 255, 0.7);
+  border-color: rgba(45, 27, 20, 0.12);
+  color: var(--text);
+}
+
+.chip {
+  background: rgba(255, 255, 255, 0.75);
+  border-color: rgba(45, 27, 20, 0.12);
+  color: var(--text);
+}
+
+.lang-chip {
+  background: rgba(255, 255, 255, 0.7);
+  border-color: rgba(45, 27, 20, 0.12);
+  color: var(--text);
+}
+
+.lang-chip.on {
+  background: linear-gradient(150deg, color-mix(in srgb, var(--room-a) 26%, #ffffff), color-mix(in srgb, var(--room-b) 22%, #ffffff));
+  border-color: color-mix(in srgb, var(--room-ink) 45%, transparent);
+  color: #26120a;
+}
+
+.goal-input,
+.textrow input {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(45, 27, 20, 0.12);
+  color: var(--text);
+}
+
+.goal-input::placeholder,
+.textrow input::placeholder {
+  color: var(--muted-2);
+}
+
+.bubble.coach {
+  background: linear-gradient(150deg, color-mix(in srgb, var(--room-a) 18%, #ffffff), color-mix(in srgb, var(--room-b) 12%, #ffffff));
+  border-color: color-mix(in srgb, var(--room-ink) 22%, transparent);
+  color: var(--text);
+}
+
+.bubble.said {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(45, 27, 20, 0.12);
+  color: var(--text);
+}
+
+.stat-num,
+.score-num,
+.reward-points,
+.timer-num,
+.dose-num {
+  color: var(--room-ink, var(--accent));
+}
+
+.reward {
+  background: linear-gradient(160deg, #ffffff, color-mix(in srgb, var(--room-a) 14%, #ffffff) 60%, #ffffff);
+  border-color: color-mix(in srgb, var(--room-ink) 30%, transparent);
+}
+
+.level-meter,
+.reward-bar,
+.progress-wrap {
+  background: rgba(45, 27, 20, 0.1);
+}
+
+.mic-btn {
+  color: #ffffff;
+}
+
+.mic-label,
+.listen-note,
+.hint,
+.footer-note,
+.screen-sub {
+  color: var(--muted);
+}
+
+.camera-fallback {
+  background: color-mix(in srgb, #f59e0b 12%, #ffffff);
+  border-color: color-mix(in srgb, #b45309 35%, transparent);
+  color: #6b3b00;
+}
+
+.camera-fallback .camera-reason { color: #8a4a00; }
+.camera-fallback .camera-hint-line { color: #7a5200; }
+
+.skeleton-card {
+  background: rgba(255, 255, 255, 0.7);
+  border-color: rgba(45, 27, 20, 0.1);
+}
+
+.skeleton-card span {
+  background: linear-gradient(90deg, rgba(45, 27, 20, 0.05), color-mix(in srgb, var(--room-a) 30%, #ffffff), rgba(45, 27, 20, 0.05));
+  background-size: 220% 100%;
+}
+
+.levelup {
+  background: radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.9), rgba(253, 246, 238, 0.97) 60%);
+}
+
+.levelup-kicker { color: var(--room-ink); }
+.levelup-name { color: var(--text); }
+.levelup-hint { color: var(--muted-2); }
+
+/* ---------- animated type ---------- */
+
+.kinetic { display: inline-block; }
+
+.kinetic-letter {
+  display: inline-block;
+  animation: letter-rise 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  will-change: transform;
+}
+
+@keyframes letter-rise {
+  0% { opacity: 0; transform: translateY(0.42em) rotate(3deg) scale(0.92); }
+  100% { opacity: 1; transform: translateY(0) rotate(0) scale(1); }
+}
+
+.words .word {
+  display: inline-block;
+  animation: word-in 420ms ease-out both;
+}
+
+@keyframes word-in {
+  0% { opacity: 0; transform: translateY(4px); filter: blur(2px); }
+  100% { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+/* sheen across the reward and level-up numbers */
+.reward-points,
+.levelup-num {
+  position: relative;
+  background-image: linear-gradient(100deg, currentColor 30%, #ffffff 50%, currentColor 70%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sheen 2.4s ease-in-out 1;
+}
+
+@keyframes sheen {
+  0% { background-position: 140% 50%; }
+  100% { background-position: -40% 50%; }
+}
+
+/* big numbers pulse as they count */
+.stat-num,
+.score-num {
+  animation: num-pulse 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes num-pulse {
+  0% { transform: scale(0.9); }
+  70% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kinetic-letter,
+  .words .word,
+  .reward-points,
+  .levelup-num,
+  .stat-num,
+  .score-num,
+  .brand-mark,
+  .hero-title .hero-accent {
+    animation: none !important;
+    background-image: none;
+    color: inherit;
+    -webkit-text-fill-color: currentColor;
+  }
+  .reward-points,
+  .levelup-num {
+    color: var(--room-ink, var(--accent));
+    -webkit-text-fill-color: var(--room-ink, var(--accent));
+  }
+}
+
+/* ============================================================================
+   Re-skin: near-black ground, warm cream type, coral and amber only.
+   Structure from hairline rules rather than filled cards. Own layout, this
+   design language.
+   ========================================================================== */
+
+:root {
+  --bg: #171717;
+  --bg-2: #000000;
+  --surface: #1b1b1b;
+  --surface-2: #202020;
+  --surface-3: #262626;
+  --line: rgba(255, 255, 255, 0.11);
+  --line-strong: rgba(255, 246, 215, 0.2);
+  --text: #fff6d7;
+  --muted: #c8c8c8;
+  --muted-2: #999999;
+  --accent: #ffba00;
+  --accent-2: #ff8981;
+  --accent-soft: rgba(255, 186, 0, 0.12);
+  --cream: #fff6d7;
+  --cream-soft: #fff8e0;
+  --blush: #ffdede;
+  --ok: #ffba00;
+  --rose: #ff8981;
+  --violet: #fff6d7;
+  --sky: #ff8981;
+  --cool: #fff8e0;
+}
+
+html,
+body {
+  background:
+    radial-gradient(120% 60% at 12% -10%, rgba(255, 137, 129, 0.12), transparent 62%),
+    radial-gradient(100% 55% at 92% 0%, rgba(255, 186, 0, 0.1), transparent 58%),
+    #171717;
+  background-attachment: fixed;
+  color: var(--text);
+}
+
+main.app::before {
+  opacity: 0.5;
+  background:
+    radial-gradient(60% 38% at 12% 0%, rgba(255, 137, 129, 0.14), transparent 70%),
+    radial-gradient(50% 34% at 90% 4%, rgba(255, 186, 0, 0.1), transparent 70%);
+}
+
+main.app[data-screen="setup"] { --room-a: #ffba00; --room-b: #ff8981; --room-ink: #ffba00; --room-glow: rgba(255, 186, 0, 0.16); }
+main.app[data-screen="plan"] { --room-a: #ff8981; --room-b: #ffba00; --room-ink: #ff8981; --room-glow: rgba(255, 137, 129, 0.16); }
+main.app[data-screen="session"] { --room-a: #ffba00; --room-b: #ff8981; --room-ink: #ffba00; --room-glow: rgba(255, 186, 0, 0.15); }
+main.app[data-screen="done"] { --room-a: #fff6d7; --room-b: #ffba00; --room-ink: #fff6d7; --room-glow: rgba(255, 246, 215, 0.14); }
+main.app[data-screen="history"] { --room-a: #ff8981; --room-b: #fff6d7; --room-ink: #ff8981; --room-glow: rgba(255, 137, 129, 0.14); }
+
+/* type: oversized, tight, cream */
+.brand-mark { color: var(--cream); }
+.brand-mark .kinetic-letter {
+  background: linear-gradient(100deg, #ffba00, #ff8981 55%, #fff6d7 100%);
+  background-size: 360% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: letter-rise 620ms cubic-bezier(0.16, 1, 0.3, 1) both,
+    ink-shift 9s ease-in-out infinite;
+}
+
+.brand-sub { color: var(--muted-2); letter-spacing: 0.18em; }
+
+.topbar { border-bottom: 1px solid rgba(255, 255, 255, 0.09); }
+
+.hero-title {
+  color: var(--cream);
+  font-size: 40px;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+}
+
+.hero-title span { color: inherit; }
+.hero-title .hero-accent .kinetic-letter {
+  background: linear-gradient(100deg, #ffba00, #ff8981 70%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hero-line {
+  color: var(--muted-2);
+  letter-spacing: 0.24em;
+}
+
+.screen-title {
+  color: var(--cream);
+  font-size: 32px;
+  letter-spacing: -0.04em;
+}
+
+.screen-sub { color: var(--muted); }
+
+/* structure from hairlines, not heavy cards */
+.card,
+.voice-loop,
+.score-strip,
+.score-card,
+.exercise-card,
+.skeleton-card {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: none;
+  color: var(--text);
+}
+
+.exercise-card {
+  background: linear-gradient(170deg, rgba(255, 186, 0, 0.06), rgba(255, 255, 255, 0.02));
+  border-color: rgba(255, 246, 215, 0.18);
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #14100a;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+.btn-ghost {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--cream);
+}
+
+.chip,
+.lang-chip {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--muted);
+}
+
+.chip:active,
+.lang-chip:active { border-color: var(--accent); color: var(--cream); }
+
+.lang-chip.on {
+  background: rgba(255, 186, 0, 0.1);
+  border-color: var(--accent);
+  color: var(--cream);
+}
+
+.goal-input,
+.textrow input {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--cream);
+}
+
+.goal-input::placeholder,
+.textrow input::placeholder { color: var(--muted-2); }
+
+.field-label,
+.exercise-kicker { color: var(--accent); }
+
+.bubble.coach {
+  background: rgba(255, 186, 0, 0.08);
+  border: 1px solid rgba(255, 186, 0, 0.28);
+  color: var(--cream);
+}
+
+.bubble.said {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--muted);
+}
+
+.stat-num,
+.score-num,
+.reward-points,
+.timer-num,
+.dose-num,
+.counter { color: var(--cream); }
+
+.stat-label,
+.dose-label,
+.score-cap,
+.timer-label { color: var(--muted-2); }
+
+.reward {
+  background: rgba(255, 186, 0, 0.06);
+  border: 1px solid rgba(255, 186, 0, 0.34);
+}
+
+.reward-points { color: var(--accent); }
+
+.reward-bar,
+.level-meter,
+.progress-wrap { background: rgba(255, 255, 255, 0.12); }
+
+.reward-bar span,
+.level-meter span { background: linear-gradient(90deg, var(--accent-2), var(--accent)); }
+
+.progress-fill { background: linear-gradient(90deg, var(--accent-2), var(--accent)); box-shadow: none; }
+
+.ring-fill { color: var(--accent); }
+.ring-fill.ok { color: var(--accent-2); }
+
+.score-strip .score-main strong { color: var(--accent); }
+.score-strip .score-streak.hot { color: var(--accent-2); }
+
+.mic-btn { color: #14100a; }
+.mic-btn.listening { background: radial-gradient(circle at 50% 35%, #ff8981, #d9544b 72%); color: #1a0f0d; }
+
+.levelup {
+  background: radial-gradient(circle at 50% 40%, rgba(255, 137, 129, 0.18), rgba(23, 23, 23, 0.97) 62%);
+}
+
+.levelup-kicker { color: var(--accent); }
+.levelup-name { color: var(--cream); }
+.levelup-hint { color: var(--muted-2); }
+
+.flame.lit { color: var(--accent-2); }
+
+.camera-fallback {
+  background: rgba(255, 186, 0, 0.07);
+  border-color: rgba(255, 186, 0, 0.32);
+  color: var(--cream);
+}
+.camera-fallback .camera-reason { color: var(--accent); }
+.camera-fallback .camera-hint-line { color: var(--muted); }
+
+.skeleton-card span {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.05), rgba(255, 186, 0, 0.22), rgba(255, 255, 255, 0.05));
+  background-size: 220% 100%;
+}
+
+.link-btn { color: var(--accent); }
+.footer-note, .hint, .listen-note, .mic-label { color: var(--muted-2); }
+
+/* marquee of the numbers */
+.marquee {
+  overflow: hidden;
+  margin: 0 0 12px;
+  padding: 9px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+
+.marquee-track {
+  display: flex;
+  gap: 42px;
+  width: max-content;
+  animation: marquee 22s linear infinite;
+}
+
+.marquee-track span {
+  font-family: var(--display);
+  font-size: 12.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* scroll reveal */
+.reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 700ms cubic-bezier(0.16, 1, 0.3, 1), transform 700ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.reveal.in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* longer, calmer easing everywhere it matters */
+.screen-enter[data-dir="fwd"] { animation-duration: 520ms; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+.screen-enter[data-dir="back"] { animation-duration: 460ms; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+.card, .voice-loop, .score-strip, .score-card, .summary-row, .stat, .chip, .lang-chip, .plan-row, .btn, .bubble, .hero-line {
+  animation-duration: 620ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track { animation: none; }
+  .reveal { opacity: 1; transform: none; transition: none; }
+}
+
+/* hero: solid coral accent, no gradient clip, bigger and tighter */
+.hero-title {
+  font-size: 46px;
+  line-height: 0.98;
+  letter-spacing: -0.05em;
+  margin: 6px 0 18px;
+}
+
+.hero-title .kinetic-letter {
+  background: none !important;
+  -webkit-text-fill-color: currentColor;
+  color: inherit;
+}
+
+.hero-title .hero-accent,
+.hero-title .hero-accent .kinetic-letter {
+  color: var(--accent-2) !important;
+  background: none !important;
+  -webkit-text-fill-color: currentColor;
+}
+
+.hero-title .kinetic { display: inline; }
+
+.screen-title {
+  font-size: 38px;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+}
+
+.section-gap { margin-top: 26px; }
+
+/* headline sizing that never breaks mid-word, and no stale compositor layers */
+.hero-title {
+  font-size: clamp(32px, 9.4vw, 40px);
+  line-height: 1.02;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  hyphens: none;
+}
+
+.hero-title .kinetic {
+  display: inline;
+}
+
+.kinetic-letter {
+  will-change: auto;
+  transform: translateZ(0);
+}
+
+.screen-title {
+  font-size: clamp(30px, 8.6vw, 36px);
+}
+
+/* Hero animates by line: per-letter on the hero left a stale compositor tile. */
+.hero-line-1,
+.hero-line-2 {
+  display: inline-block;
+  animation: hero-line-in 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hero-line-2 { animation-delay: 120ms; }
+
+@keyframes hero-line-in {
+  0% { opacity: 0; transform: translateY(0.34em) scale(0.985); filter: blur(3px); }
+  100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+}
+
+.kinetic-letter {
+  transform: none;
+}
