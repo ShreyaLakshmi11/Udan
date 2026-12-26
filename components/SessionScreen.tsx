@@ -1,10 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import EquipmentIcon from "./EquipmentIcon";
 import MicButton, { type MicState } from "./MicButton";
-import { getExercise } from "@/lib/exercises";
-import { GROUP_EN, type Line } from "@/lib/lines";
+import { GROUP_EN, getExercise, nameEn } from "@/lib/exercises";
+import type { Line } from "@/lib/lines";
 import type { SessionState } from "@/lib/types";
+
+function mmss(sec: number): string {
+  const m = Math.floor(Math.max(0, sec) / 60);
+  const s = Math.max(0, sec) % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
 
 export default function SessionScreen({
   state,
@@ -14,6 +21,9 @@ export default function SessionScreen({
   level,
   restLeft,
   restTotal,
+  timerLeft,
+  timerTotal,
+  timerRunning,
   auto,
   error,
   onMic,
@@ -22,6 +32,10 @@ export default function SessionScreen({
   onFinish,
   onSay,
   onToggleAuto,
+  onTimerToggle,
+  cameraOn,
+  onToggleCamera,
+  camera,
 }: {
   state: SessionState;
   coach: Line | null;
@@ -30,6 +44,9 @@ export default function SessionScreen({
   level: number;
   restLeft: number;
   restTotal: number;
+  timerLeft: number;
+  timerTotal: number;
+  timerRunning: boolean;
   auto: boolean;
   error: string | null;
   onMic: () => void;
@@ -38,6 +55,10 @@ export default function SessionScreen({
   onFinish: () => void;
   onSay: (text: string) => void;
   onToggleAuto: () => void;
+  onTimerToggle: () => void;
+  cameraOn: boolean;
+  onToggleCamera: () => void;
+  camera: ReactNode;
 }) {
   const [typed, setTyped] = useState("");
   const block = state.plan.blocks[state.block];
@@ -48,6 +69,7 @@ export default function SessionScreen({
   const pct = totalSets ? Math.round((doneSets / totalSets) * 100) : 0;
   const resting = restLeft > 0;
   const restPct = resting && restTotal > 0 ? Math.round(((restTotal - restLeft) / restTotal) * 100) : 0;
+  const timerPct = timerTotal > 0 ? Math.round(((timerTotal - timerLeft) / timerTotal) * 100) : 0;
 
   const label =
     mic === "listening"
@@ -55,14 +77,14 @@ export default function SessionScreen({
       : mic === "preparing"
         ? "Preparing audio…"
         : mic === "thinking"
-        ? "Thinking…"
-        : mic === "speaking"
-          ? "Udan is speaking…"
-          : resting
-            ? `Rest ${restLeft}s`
-            : auto
-              ? "Tap the mic and talk"
-              : "Hands-free off";
+          ? "Thinking…"
+          : mic === "speaking"
+            ? "Udan is speaking…"
+            : resting
+              ? `Rest ${restLeft}s`
+              : auto
+                ? "Tap the mic and talk"
+                : "Hands-free off";
 
   function send() {
     const text = typed.trim();
@@ -96,11 +118,19 @@ export default function SessionScreen({
       {error && <div className="banner error">{error}</div>}
 
       <div className="exercise-card">
-        <div className="exercise-kicker">{resting ? `REST · ${restLeft}s` : "NOW"}</div>
-        <h1 className="exercise-name">{ex.name_en}</h1>
-        <div className="exercise-en">
-          {GROUP_EN[ex.group]}
-          {block.load_en ? ` · ${block.load_en}` : ""}
+        <div className="exercise-head">
+          <div className="exercise-head-main">
+            <div className="exercise-kicker">{resting ? `REST · ${restLeft}s` : "NOW"}</div>
+            <h1 className="exercise-name">{nameEn(ex)}</h1>
+            <div className="exercise-en">
+              {GROUP_EN[ex.group]}
+              {block.load_en ? ` · ${block.load_en}` : ""}
+            </div>
+          </div>
+          <div className="equip" aria-hidden="true">
+            <EquipmentIcon equipment={ex.equipment} size={46} />
+            <span className="equip-label">{ex.equipment === "none" ? "bodyweight" : ex.equipment}</span>
+          </div>
         </div>
 
         <div className="dose-row">
@@ -125,8 +155,52 @@ export default function SessionScreen({
           </div>
         </div>
 
-        <p className="cue">{ex.cue_en}</p>
+        {!resting && timerTotal > 0 && (
+          <div className="timer-row">
+            <button
+              type="button"
+              className={`timer-btn${timerRunning ? " on" : ""}`}
+              onClick={onTimerToggle}
+              aria-label={timerRunning ? "Pause set timer" : "Start set timer"}
+            >
+              {timerRunning ? (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="4.5" width="4" height="15" rx="1.4" />
+                  <rect x="14" y="4.5" width="4" height="15" rx="1.4" />
+                </svg>
+              ) : (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M7 4.5l12 7.5-12 7.5z" />
+                </svg>
+              )}
+            </button>
+            <div className="timer-main">
+              <div className="timer-num">{mmss(timerLeft)}</div>
+              <div className="timer-bar">
+                <span style={{ width: `${timerPct}%` }} />
+              </div>
+            </div>
+            <span className="timer-label">{timerRunning ? "SET TIMER" : "PAUSED"}</span>
+          </div>
+        )}
+
+        <div className="steps">
+          <div className="step">
+            <span className="step-k">SETUP</span>
+            <span className="step-v">{ex.steps.setup}</span>
+          </div>
+          <div className="step">
+            <span className="step-k">MOVE</span>
+            <span className="step-v">{ex.steps.move}</span>
+          </div>
+          <div className="step">
+            <span className="step-k avoid">AVOID</span>
+            <span className="step-v">{ex.steps.avoid}</span>
+          </div>
+        </div>
       </div>
+
+      {cameraOn && camera}
 
       <div className="talk">
         {heard && <div className="bubble said">{heard}</div>}
@@ -135,9 +209,7 @@ export default function SessionScreen({
 
       <div className="dock">
         <MicButton state={mic} level={level} restPct={restPct} onClick={onMic} />
-        <div className="mic-label">
-          {mic === "idle" && !resting ? <strong>{label}</strong> : label}
-        </div>
+        <div className="mic-label">{mic === "idle" && !resting ? <strong>{label}</strong> : label}</div>
 
         <div className="actions">
           <button type="button" className="btn btn-ghost btn-small" onClick={onRepeat}>
@@ -174,10 +246,16 @@ export default function SessionScreen({
           </button>
         </div>
 
-        <button type="button" className="toggle" onClick={onToggleAuto}>
-          <span className={`switch${auto ? " on" : ""}`} aria-hidden="true" />
-          Hands-free {auto ? "on" : "off"}
-        </button>
+        <div className="toggles">
+          <button type="button" className="toggle" onClick={onToggleAuto}>
+            <span className={`switch${auto ? " on" : ""}`} aria-hidden="true" />
+            Hands-free {auto ? "on" : "off"}
+          </button>
+          <button type="button" className="toggle" onClick={onToggleCamera}>
+            <span className={`switch${cameraOn ? " on" : ""}`} aria-hidden="true" />
+            Camera {cameraOn ? "on" : "off"}
+          </button>
+        </div>
       </div>
     </div>
   );

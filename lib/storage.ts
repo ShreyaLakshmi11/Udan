@@ -1,4 +1,4 @@
-import { getExercise } from "./exercises";
+import { getExercise, nameEn } from "./exercises";
 import type { HistoryEntry, SessionPlan, SessionState } from "./types";
 
 const KEY = "udan.history.v1";
@@ -24,10 +24,10 @@ export function sessionToHistory(state: SessionState): HistoryEntry {
   return {
     date: new Date().toISOString().slice(0, 10),
     title_en: state.plan.title_en,
-    title_ta: state.plan.title_ta,
+    title_spoken: state.plan.title_spoken,
     exercises: state.plan.blocks.map((b, i) => ({
       id: b.exerciseId,
-      name_en: getExercise(b.exerciseId)?.name_en || b.exerciseId,
+      name_en: getExercise(b.exerciseId) ? nameEn(getExercise(b.exerciseId)!) : b.exerciseId,
       reps: byBlock.get(i) || 0,
     })),
     totalSets: state.log.length,

@@ -1,12 +1,13 @@
+import { DEFAULT_LANG, langOption, type Lang } from "./lang";
+
 /**
- * Udan speaks Tamil, and shows English.
+ * Every line the coach says, written once per language.
  *
- * Every line the user reads exists in two forms:
- *   en - plain English  -> what the screen shows
- *   ta - Tamil script   -> what Bulbul speaks
+ *   en   - what the screen shows (always English)
+ *   line - the spoken version in the language she picked
  *
- * They are written together, here or in the catalog, so a line is authored once
- * and the screen and the voice can never drift apart.
+ * Templates use {placeholders}. Adding a language means adding one column to
+ * SPOKEN and one to PATTERN_CUE; nothing else in the app has to change.
  */
 
 export interface Line {
@@ -14,83 +15,232 @@ export interface Line {
   ta: string;
 }
 
-export const line = (en: string, ta: string): Line => ({ en, ta });
+export type LineKey =
+  | "intro"
+  | "nextSet"
+  | "sessionDone"
+  | "skip"
+  | "skipLast"
+  | "finish"
+  | "pain"
+  | "swap"
+  | "repeat"
+  | "logged"
+  | "chat"
+  | "paused"
+  | "resumed"
+  | "nextExercise"
+  | "timeUp"
+  | "startSet";
 
-export function asLine(value: Partial<Line> | null | undefined, fallback: Line): Line {
-  if (!value) return fallback;
-  const en = (value.en || "").trim();
-  const ta = (value.ta || "").trim();
-  if (en && ta) return { en, ta };
-  if (en) return { en, ta: fallback.ta };
-  if (ta) return { en: fallback.en, ta };
-  return fallback;
+const EN: Record<LineKey, string> = {
+  intro: '{title}. First up: {ex}. {sets} sets of {reps}. Say "ready" when you are set.',
+  nextSet: "Rest over. {ex}, set {set} of {sets}, {reps} reps. Ready?",
+  sessionDone: "Session done. Good work!",
+  skip: "No problem, we skip {ex}. On to the next exercise.",
+  skipLast: "No problem, we skip the last one. That's the session done.",
+  finish: "Okay, that's today. Good work. Go rest.",
+  pain: "Stop that movement. Don't push through pain. We'll swap it for something safe.",
+  swap: "Sure, swapping that exercise.",
+  repeat: "Right now: {ex}, {reps} reps.",
+  logged: "{reps} reps. Nice. Rest up.",
+  chat: "Got it. Ready for the next set? Tell me the reps when you're done.",
+  paused: "Timer paused. Say go when you're ready.",
+  resumed: "Timer running. Go.",
+  nextExercise: "Moving on to the next exercise.",
+  timeUp: "Time's up. Tell me your reps.",
+  startSet: "Timer started. Go.",
+};
+
+const SPOKEN: Record<Lang, Record<LineKey, string>> = {
+  ta: {
+    intro: "{title}. முதல் எக்ஸர்சைஸ் {ex}. {sets} செட், {reps} ரெப். ரெடியா?",
+    nextSet: "ரெஸ்ட் முடிஞ்சது. {ex}, {set} வது செட், {reps} ரெப். ரெடியா?",
+    sessionDone: "செஷன் முடிஞ்சது. நல்ல வேலை!",
+    skip: "பரவாயில்ல, {ex} விட்டுடுவோம். அடுத்த எக்ஸர்சைஸ் போகலாம்.",
+    skipLast: "சரி, கடைசி ஒன்னு விட்டுடுவோம். செஷன் முடிஞ்சது.",
+    finish: "சரி, இன்னிக்கு இவ்ளோ தான். நல்ல வேலை, ரெஸ்ட் எடுங்க.",
+    pain: "நிறுத்துங்க, அந்த மூவ்மென்ட் வேண்டாம். வலி இருக்கும்போது தள்ளக்கூடாது. வேற எக்ஸர்சைஸ் மாத்திடலாம்.",
+    swap: "சரி, வேற எக்ஸர்சைஸ் போடுறேன்.",
+    repeat: "இப்போ {ex}, {reps} ரெப். செய்யுங்க.",
+    logged: "{reps} ரெப், சூப்பர். ரெஸ்ட் எடுங்க.",
+    chat: "சரி. அடுத்த செட் ரெடியா? ரெப் முடிஞ்சா எண்ணை சொல்லுங்க.",
+    paused: "டைமர் நிறுத்திட்டேன். ரெடியா னா சொல்லுங்க.",
+    resumed: "டைமர் ஓடுது. போங்க.",
+    nextExercise: "அடுத்த எக்ஸர்சைஸ் போகலாம்.",
+    timeUp: "டைம் முடிஞ்சது. ரெப் எண்ணை சொல்லுங்க.",
+    startSet: "டைமர் ஆரம்பிச்சது. போங்க.",
+  },
+  hi: {
+    intro: "{title}. Pehla exercise {ex}. {sets} set, {reps} rep. Ready ho?",
+    nextSet: "Rest khatam. {ex}, {set} set, {reps} rep. Ready?",
+    sessionDone: "Session khatam. Bahut badhiya!",
+    skip: "Koi baat nahi, {ex} chhod dete hain. Agla exercise.",
+    skipLast: "Theek hai, aakhri wala chhod dete hain. Session khatam.",
+    finish: "Theek hai, aaj itna hi. Bahut badhiya, aaram karo.",
+    pain: "Woh movement band karo. Dard ke saath zabardasti mat karo. Doosra exercise le lete hain.",
+    swap: "Theek hai, doosra exercise lagata hoon.",
+    repeat: "Abhi {ex}, {reps} rep.",
+    logged: "{reps} rep, badhiya. Rest karo.",
+    chat: "Samajh gaya. Agla set ready? Rep ho jayein to number batao.",
+    paused: "Timer roka. Ready ho to bolo.",
+    resumed: "Timer chal raha hai. Chalo.",
+    nextExercise: "Ab agla exercise.",
+    timeUp: "Time ho gaya. Rep batao.",
+    startSet: "Timer chalu. Chalo.",
+  },
+  te: {
+    intro: "{title}. Modati exercise {ex}. {sets} set, {reps} rep. Ready aa?",
+    nextSet: "Rest aipoindi. {ex}, {set} set, {reps} rep. Ready aa?",
+    sessionDone: "Session aipoindi. Chala bagundi!",
+    skip: "Parvaledu, {ex} vadilestam. Taruvata exercise ki veldam.",
+    skipLast: "Sare, chivari di vadilestam. Session aipoindi.",
+    finish: "Sare, eeroju intha varake. Chala bagundi, rest teesukondi.",
+    pain: "Aa movement aapesi. Noppi unte nokkakandi. Vere exercise chesukundam.",
+    swap: "Sare, vere exercise pedutunna.",
+    repeat: "Ippudu {ex}, {reps} rep.",
+    logged: "{reps} rep, super. Rest teesukondi.",
+    chat: "Sare. Taruvata set ready aa? Rep ayyaka number cheppandi.",
+    paused: "Timer aapesa. Ready ayithe cheppandi.",
+    resumed: "Timer nadustundi. Podayandi.",
+    nextExercise: "Ippudu taruvata exercise ki veldam.",
+    timeUp: "Time aipoindi. Rep cheppandi.",
+    startSet: "Timer start. Podayandi.",
+  },
+  kn: {
+    intro: "{title}. Modala exercise {ex}. {sets} set, {reps} rep. Ready na?",
+    nextSet: "Rest mugitu. {ex}, {set} set, {reps} rep. Ready na?",
+    sessionDone: "Session mugitu. Chennagi madidri!",
+    skip: "Parvagilla, {ex} bittu bidona. Munde exercise ge hogona.",
+    skipLast: "Sari, koneyadu bittu bidona. Session mugitu.",
+    finish: "Sari, ivattu ishtu. Chennagi madidri, rest tegedukolli.",
+    pain: "Aa movement nilsi. Nove iddaga ottabedi. Bere exercise hakona.",
+    swap: "Sari, bere exercise haakthini.",
+    repeat: "Iga {ex}, {reps} rep.",
+    logged: "{reps} rep, chennagide. Rest tegedukolli.",
+    chat: "Sari. Munda set ready na? Rep aadmele number heli.",
+    paused: "Timer nilsidde. Ready iddre heli.",
+    resumed: "Timer naditide. Hogi.",
+    nextExercise: "Iga munde exercise ge hogona.",
+    timeUp: "Time mugitu. Rep heli.",
+    startSet: "Timer start. Hogi.",
+  },
+  ml: {
+    intro: "{title}. Aadya exercise {ex}. {sets} set, {reps} rep. Ready aano?",
+    nextSet: "Rest kazhinju. {ex}, {set} set, {reps} rep. Ready aano?",
+    sessionDone: "Session kazhinju. Nalla reethiyil cheythu!",
+    skip: "Kuzhappamilla, {ex} ozhivakkam. Adutha exercise ilekku pokam.",
+    skipLast: "Sheri, avasanathe ozhivakkam. Session kazhinju.",
+    finish: "Sheri, innu ithu vare. Nalla reethiyil cheythu, rest edukku.",
+    pain: "Aa movement nirthu. Vedi ulla samayathu thallaruthu. Vere exercise mattiyidam.",
+    swap: "Sheri, vere exercise idunnu.",
+    repeat: "Ippol {ex}, {reps} rep.",
+    logged: "{reps} rep, kidu. Rest edukku.",
+    chat: "Manassilayi. Adutha set ready aano? Rep kazhinjaal ennam parayuka.",
+    paused: "Timer nirthi. Ready aayaal parayuka.",
+    resumed: "Timer odunnu. Pokuka.",
+    nextExercise: "Ippol adutha exercise ilekku pokam.",
+    timeUp: "Time kazhinju. Rep parayuka.",
+    startSet: "Timer start. Pokuka.",
+  },
+};
+
+/** One coaching cue per movement family, per language. Spoken, not shown. */
+const PATTERN_CUE: Record<Lang, Record<string, string>> = {
+  ta: {
+    squat: "இடுப்பை பின்னாடி தள்ளி உக்காருங்க. முழங்கால் கால் விரலுக்கு மேல.",
+    hinge: "முதுகை நேரா வச்சு, இடுப்பை பின்னாடி தள்ளுங்க.",
+    press: "மெதுவா தள்ளுங்க, முழங்கையை கட்டுப்படுத்துங்க.",
+    pull: "தோளை கீழ வச்சு, முதுகால இழுங்க.",
+    curl: "முழங்கையை அசைக்காம, மெதுவா வளைங்க.",
+    raise: "மெதுவா தூக்குங்க, ஆட்டம் வேண்டாம்.",
+    core: "வயிற்றை இறுக்கி, முதுகை நேரா வைங்க.",
+    lunge: "நேரா அடி எடுத்து வைங்க, முழங்கால் தரையை தொடாத மாதிரி.",
+    calf: "மேல நின்னு ஒரு நொடி நிறுத்துங்க.",
+    cardio: "மூச்சு விடுங்க, வேகத்தை விட ஃபார்ம் முக்கியம்.",
+  },
+  hi: {
+    squat: "Hips peeche karke baitho. Ghutne panje ke upar rakho.",
+    hinge: "Peeth seedhi rakho, hips ko peeche dhakelo.",
+    press: "Dheere se push karo, kohni control mein rakho.",
+    pull: "Kandhe neeche rakho, peeth se kheencho.",
+    curl: "Kohni ko hilao mat, dheere se modho.",
+    raise: "Dheere se uthao, jhoola mat do.",
+    core: "Pet ko kaso, peeth seedhi rakho.",
+    lunge: "Aage kadam rakho, ghutna zameen ko na chhue.",
+    calf: "Upar ruk kar ek second thehro.",
+    cardio: "Saans lo, speed se zyada form zaroori hai.",
+  },
+  te: {
+    squat: "Hips venakki tosi kurchondi. Mokaalu kaalivelu meeda undali.",
+    hinge: "Vipu neraga unchandi, hips venakki nettandi.",
+    press: "Nidhananga tondi, mochha control lo unchandi.",
+    pull: "Bhujalu kinda unchandi, vipu tho laagandi.",
+    curl: "Mochha kadalakunda, nidhananga dimpandi.",
+    raise: "Nidhananga etthandi, uyyaladdu.",
+    core: "Kadupu tight cheyandi, vipu neraga unchandi.",
+    lunge: "Munduku adugu veyandi, mochha nela thakaku.",
+    calf: "Pai nunchi oka second aagandi.",
+    cardio: "Gali teesukondi, vegam kanna form mukhyam.",
+  },
+  kn: {
+    squat: "Hips hindakke thalli koorithu. Mola kaal beral mele irali.",
+    hinge: "Benu neraagi ittu, hips hindakke thalli.",
+    press: "Nidhanavagi thalli, mone control madiri.",
+    pull: "Bhuja kelage ittu, benininda eledu.",
+    curl: "Mone aadadiru, nidhanavagi madachiri.",
+    raise: "Nidhanavagi ettiri, aadadiru.",
+    core: "Hotte tight madiri, benu neraagi irali.",
+    lunge: "Mundakke hejje hakiri, mone nela muththadiru.",
+    calf: "Mele nintu ondu second nilsi.",
+    cardio: "Usir thogolli, vega kinta form mukhya.",
+  },
+  ml: {
+    squat: "Hip pinneottu thalli irikkuka. Muttu kaal viralinu melil.",
+    hinge: "Muthu nere aayi vekkuka, hip pinneottu thalluka.",
+    press: "Poku thalluka, munnu control il vekkuka.",
+    pull: "Thol thazhe vekkuka, muthil ninnu valikkuka.",
+    curl: "Munnu aattaruthu, pokuthu valaykkuka.",
+    raise: "Poku uyarthuka, aattaruthu.",
+    core: "Vayaru tight aakkuka, muthu nere aayi vekkuka.",
+    lunge: "Munnottu kaal vekkuka, munnu nila thodaruthu.",
+    calf: "Melil ninnu oru second nilkkuka.",
+    cardio: "Shwasam edukkuka, vegathinekkal form mukhyam.",
+  },
+};
+
+function fill(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (_, key: string) => String(vars[key] ?? ""));
 }
 
-/** Muscle group, for the small line on the exercise card. */
-export const GROUP_EN: Record<string, string> = {
-  legs: "Legs",
-  push: "Chest & shoulders",
-  pull: "Back & arms",
-  core: "Core",
-  full: "Full body",
-};
-
 /**
- * Canned coach lines. Anything the model does not have to invent lives here,
- * in both languages, once.
+ * One line in both languages: English for the screen, spoken for the voice.
+ *
+ * Names differ by language, so the English side takes its own variable map.
+ * Pass `varsEn` whenever a {placeholder} is an exercise or session name.
  */
-export const LINES = {
-  intro: (title: Line, exercise: Line, sets: number, reps: string): Line =>
-    line(
-      `${title.en}. First up: ${exercise.en}. ${sets} sets of ${reps}. Say "ready" when you're set.`,
-      `${title.ta}. முதல் எக்ஸர்சைஸ் ${exercise.ta}. ${sets} செட், ${reps} ரெப். ரெடியா? "ரெடி" னு சொல்லுங்க.`,
-    ),
+export function line(
+  lang: Lang,
+  key: LineKey,
+  vars: Record<string, string | number> = {},
+  varsEn: Record<string, string | number> = vars,
+): Line {
+  const spokenTable = SPOKEN[lang] ?? SPOKEN[DEFAULT_LANG];
+  return {
+    en: fill(EN[key], varsEn),
+    ta: fill(spokenTable[key] ?? SPOKEN[DEFAULT_LANG][key], vars),
+  };
+}
 
-  nextSet: (exercise: Line, set: number, reps: string, sets: number): Line =>
-    line(
-      `Rest over. ${exercise.en}, set ${set} of ${sets}, ${reps} reps. Ready?`,
-      `ரெஸ்ட் முடிஞ்சது. அடுத்து ${exercise.ta}, ${set} வது செட், ${reps} ரெப். ரெடியா?`,
-    ),
+/** The spoken coaching cue for a movement family, in her language. */
+export function patternCue(lang: Lang, pattern: string): string {
+  const table = PATTERN_CUE[lang] ?? PATTERN_CUE[DEFAULT_LANG];
+  return table[pattern] ?? table.core;
+}
 
-  sessionDone: line("Session done. Good work!", "செஷன் முடிஞ்சது. நல்ல வேலை!"),
+/** A spoken sentence that introduces a line the model wrote, in her language. */
+export function spokenLangName(lang: Lang): string {
+  return langOption(lang).promptName;
+}
 
-  skip: (exercise: Line | null, isLast: boolean): Line =>
-    isLast
-      ? line(
-          "No problem, we'll skip the last one. That's the session done.",
-          "சரி, கடைசி ஒன்னு விட்டுடுவோம். செஷன் முடிஞ்சது.",
-        )
-      : line(
-          `No problem, we skip ${exercise?.en ?? "that one"}. On to the next exercise.`,
-          `பரவாயில்ல, ${exercise?.ta ?? "இது"} விட்டுடுவோம். அடுத்த எக்ஸர்சைஸ் போகலாம்.`,
-        ),
-
-  finish: line(
-    "Okay, that's today. Good work. Go rest.",
-    "சரி, இன்னிக்கு இவ்ளோ தான். நல்ல வேலை, ரெஸ்ட் எடுங்க.",
-  ),
-
-  /* offline coach (used when the model call fails) */
-  pain: line(
-    "Stop that movement. Don't push through pain. We'll swap it for something safe.",
-    "நிறுத்துங்க, அந்த மூவ்மென்ட் வேண்டாம். வலி இருக்கும்போது தள்ளக்கூடாது. வேற எக்ஸர்சைஸ் மாத்திடலாம்.",
-  ),
-  swap: line("Sure, swapping that exercise.", "சரி, வேற எக்ஸர்சைஸ் போடுறேன்."),
-  repeat: (exercise: Line | null, reps: string): Line =>
-    line(
-      exercise ? `Right now: ${exercise.en}, ${reps} reps.` : "Saying it again.",
-      exercise ? `இப்போ ${exercise.ta}, ${reps} ரெப். செய்யுங்க.` : "மீண்டும் சொல்றேன்.",
-    ),
-  logged: (reps: number): Line =>
-    line(`${reps} reps. Nice. Rest up.`, `${reps} ரெப், சூப்பர். ரெஸ்ட் எடுங்க.`),
-  chat: line(
-    "Got it. Ready for the next set? Tell me the reps when you're done.",
-    "சரி. அடுத்த செட் ரெடியா? ரெப் முடிஞ்சா எண்ணை சொல்லுங்க.",
-  ),
-  explainFallback: (why: Line | null): Line =>
-    why ?? line("It works the whole body.", "இது முழு உடம்புக்கும் வேலை கொடுக்கும்."),
-  sessionOver: line(
-    "Session's done. Good work today.",
-    "செஷன் முடிஞ்சது. நல்ல வேலை, இன்னிக்கு இவ்ளோ தான்.",
-  ),
-};
+export const LANG_LIST = SPOKEN;

@@ -1,5 +1,6 @@
-import { alternativesFor, catalogForPrompt, getExercise } from "./exercises";
-import { LINES, asLine, line, type Line } from "./lines";
+import { nameEn, nameIn, alternativesFor, catalogForPrompt, getExercise } from "./exercises";
+import { isLang, type Lang } from "./lang";
+import { line, patternCue } from "./lines";
 import { chatJson, hasSarvamKey, MODELS, SarvamError, type ChatMessage } from "./sarvam";
 import type {
   CoachResponse,
@@ -15,8 +16,8 @@ import type {
  * 1. BUILDING THE SESSION PLAN
  * ========================================================================== */
 
-const PLAN_SYSTEM = `You are Udan, a Tamil-speaking gym coach in Tamil Nadu, India.
-You build ONE training session for a real person who will do it right now, in a gym or at home.
+function planSystem(lang: Lang): string {
+  return `You are Udan, a gym coach working in India. You build ONE training session for a real person who will do it right now, in a gym or at home.
 
 RULES
 - Choose exercises ONLY from the catalog. Copy the id exactly.
@@ -27,23 +28,23 @@ RULES
 - If LAST SESSION is given, make today slightly harder than it: one more set, or 2 more reps, or a heavier hint. Say that in focus_en.
 - Respect the equipment and the time limit the user mentions in the goal.
 
-TWO LANGUAGES - every text field comes in two forms, and they must say the SAME thing:
-- title_en, focus_en, load_en: plain English, for the screen.
-- title_ta, focus_ta: the same words in Tamil script, because a Tamil voice model reads them aloud.
-- Keep both short. Title is 2-4 words. Focus is one sentence under 90 characters.
-- Gym words stay as gym words in both: squat, set, rep, rest, bench press.
+TWO LANGUAGES
+- title_en and focus_en: plain English, for the screen.
+- title_spoken and focus_spoken: the SAME words in the session language, because a voice model reads them aloud in that language. Short sentences. Keep gym words as gym words (squat, set, rep, rest, bench press).
+- Title is 2-4 words. Focus is one sentence under 90 characters.
 
-CATALOG (id | name | group | equipment | joints)
+CATALOG (id | group | equipment | joints)
 ${catalogForPrompt()}
 
 Return ONLY this JSON object, nothing else:
-{"title_en":"","title_ta":"","focus_en":"","focus_ta":"","blocks":[{"exerciseId":"","sets":3,"reps":"10","restSec":60,"load_en":""}]}`;
+{"title_en":"","title_spoken":"","focus_en":"","focus_spoken":"","blocks":[{"exerciseId":"","sets":3,"reps":"10","restSec":60,"load_en":""}]}`;
+}
 
 interface RawPlan {
   title_en?: string;
-  title_ta?: string;
+  title_spoken?: string;
   focus_en?: string;
-  focus_ta?: string;
+  focus_spoken?: string;
   blocks?: {
     exerciseId?: string;
     sets?: number;
@@ -59,7 +60,7 @@ function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
-function normalizePlan(raw: RawPlan): SessionPlan | null {
+function normalizePlan(raw: RawPlan, lang: Lang): SessionPlan | null {
   const blocks: PlanItem[] = [];
   for (const b of raw.blocks || []) {
     const id = String(b.exerciseId || "").trim();
@@ -77,25 +78,19 @@ function normalizePlan(raw: RawPlan): SessionPlan | null {
   }
   if (blocks.length < 3) return null;
 
-  const title = asLine({ en: raw.title_en, ta: raw.title_ta }, line("Today's session", "இன்னிக்கு செஷன்"));
-  const focus = asLine(
-    { en: raw.focus_en, ta: raw.focus_ta },
-    line("Start easy, focus on form.", "மெதுவா ஆரம்பிச்சு, ஃபார்ம்ல ஃபோகஸ் பண்ணுங்க."),
-  );
-
   return {
     id: `plan_${Date.now()}`,
-    title_en: title.en.slice(0, 60),
-    title_ta: title.ta.slice(0, 80),
-    focus_en: focus.en.slice(0, 140),
-    focus_ta: focus.ta.slice(0, 160),
+    title_en: String(raw.title_en || "Today's session").slice(0, 60),
+    title_spoken: String(raw.title_spoken || SPOKEN_TITLE[lang]).slice(0, 90),
+    focus_en: String(raw.focus_en || "Start easy, focus on form.").slice(0, 140),
+    focus_spoken: String(raw.focus_spoken || "").slice(0, 160),
     blocks,
     createdAt: new Date().toISOString(),
     source: "ai",
   };
 }
 
-/* --- offline plan: used if the model fails, or if there is no key yet ------- */
+/* --- offline plan ---------------------------------------------------------- */
 
 function detectGroup(goal: string): "legs" | "push" | "pull" | "core" | "full" {
   const g = goal.toLowerCase();
@@ -116,49 +111,32 @@ const FALLBACK_SETS: Record<string, string[]> = {
   full: ["bodyweight_squat", "dumbbell_press", "seated_cable_row", "walking_lunge", "plank"],
 };
 
-const GROUP_TITLES: Record<string, { en: string; ta: string; focus_en: string; focus_ta: string }> = {
-  legs: {
-    en: "Leg day",
-    ta: "கால் டே",
-    focus_en: "Quads, glutes, calves. Keep the form clean.",
-    focus_ta: "தொடை, குளூட், கெண்டைக்கால். ஃபார்ம்ல ஃபோகஸ் பண்ணுங்க.",
-  },
-  push: {
-    en: "Chest & shoulders",
-    ta: "மார்பு + தோள்",
-    focus_en: "Chest, shoulders, triceps.",
-    focus_ta: "மார்பு, தோள்பட்டை, ட்ரைசெப்ஸ்.",
-  },
-  pull: {
-    en: "Back & arms",
-    ta: "முதுகு + கை",
-    focus_en: "Back width, biceps, shoulder health.",
-    focus_ta: "முதுகு அகலம், பைசெப்ஸ், தோள் ஆரோக்கியம்.",
-  },
-  core: {
-    en: "Core day",
-    ta: "கோர் டே",
-    focus_en: "Abs and mid-body stability.",
-    focus_ta: "வயிறு மற்றும் நடு உடம்பு ஸ்டெபிலிட்டி.",
-  },
-  full: {
-    en: "Full body",
-    ta: "ஃபுல் பாடி",
-    focus_en: "Whole body in one session. Start easy.",
-    focus_ta: "ஒரு செஷன்ல முழு உடம்பும். மெதுவா ஆரம்பிங்க.",
-  },
+const GROUP_TITLES: Record<string, { en: string; focus_en: string }> = {
+  legs: { en: "Leg day", focus_en: "Quads, glutes, calves. Keep the form clean." },
+  push: { en: "Chest & shoulders", focus_en: "Chest, shoulders, triceps." },
+  pull: { en: "Back & arms", focus_en: "Back width, biceps, shoulder health." },
+  core: { en: "Core day", focus_en: "Abs and mid-body stability." },
+  full: { en: "Full body", focus_en: "Whole body in one session. Start easy." },
 };
 
-export function fallbackPlan(goal: string): SessionPlan {
+const SPOKEN_TITLE: Record<Lang, string> = {
+  ta: "இன்னிக்கு செஷன்",
+  hi: "Aaj ka session",
+  te: "Ee roju session",
+  kn: "Ivattu session",
+  ml: "Innu session",
+};
+
+export function fallbackPlan(goal: string, lang: Lang): SessionPlan {
   const group = detectGroup(goal);
   const ids = FALLBACK_SETS[group];
   const meta = GROUP_TITLES[group];
   return {
     id: `plan_${Date.now()}`,
     title_en: meta.en,
-    title_ta: meta.ta,
+    title_spoken: SPOKEN_TITLE[lang] ?? SPOKEN_TITLE.ta,
     focus_en: meta.focus_en,
-    focus_ta: meta.focus_ta,
+    focus_spoken: "",
     blocks: ids.map((id, i) => {
       const ex = getExercise(id)!;
       const isCore = ex.group === "core";
@@ -175,9 +153,9 @@ export function fallbackPlan(goal: string): SessionPlan {
   };
 }
 
-export async function buildPlan(goal: string, history: HistoryEntry[]): Promise<SessionPlan> {
+export async function buildPlan(goal: string, history: HistoryEntry[], lang: Lang): Promise<SessionPlan> {
   const cleanGoal = goal.trim().slice(0, 500) || "Full body workout, 30 minutes";
-  if (!hasSarvamKey()) return fallbackPlan(cleanGoal);
+  if (!hasSarvamKey()) return fallbackPlan(cleanGoal, lang);
 
   const last = history[history.length - 1];
   const lastSession = last
@@ -187,10 +165,10 @@ export async function buildPlan(goal: string, history: HistoryEntry[]): Promise<
     : "none (first session)";
 
   const messages: ChatMessage[] = [
-    { role: "system", content: PLAN_SYSTEM },
+    { role: "system", content: planSystem(lang) },
     {
       role: "user",
-      content: `USER GOAL: ${cleanGoal}\nLAST SESSION: ${lastSession}\nTODAY: ${new Date().toDateString()}`,
+      content: `SESSION LANGUAGE: ${lang}\nUSER GOAL: ${cleanGoal}\nLAST SESSION: ${lastSession}\nTODAY: ${new Date().toDateString()}`,
     },
   ];
 
@@ -202,10 +180,10 @@ export async function buildPlan(goal: string, history: HistoryEntry[]): Promise<
       reasoningEffort: null,
       timeoutMs: 45_000,
     });
-    return normalizePlan(raw) ?? fallbackPlan(cleanGoal);
+    return normalizePlan(raw, lang) ?? fallbackPlan(cleanGoal, lang);
   } catch (err) {
     console.error("buildPlan failed:", err instanceof Error ? err.message : err);
-    return fallbackPlan(cleanGoal);
+    return fallbackPlan(cleanGoal, lang);
   }
 }
 
@@ -213,25 +191,27 @@ export async function buildPlan(goal: string, history: HistoryEntry[]): Promise<
  * 2. THE LIVE COACHING TURN
  * ========================================================================== */
 
-const COACH_SYSTEM = `You are Udan, a Tamil-speaking gym coach. The user is mid-workout, hands on a bar, listening to you through a speaker. You cannot see her.
+function coachSystem(lang: Lang): string {
+  return `You are Udan, a gym coach. The user is mid-workout, hands on a bar, listening to you through a speaker. You cannot see her.
 
-RULES FOR WHAT SHE HEARS
-- Spoken Tamil, casual, warm, like a coach standing next to her. Use the "neenga" form.
-- ONE or TWO short sentences. No lists, no brackets, no emoji. It is read aloud.
-- reply_ta is Tamil script, because a Tamil voice model speaks it. Under 140 characters.
+LANGUAGE
+- reply_spoken must be in ${lang}, written in that language's own script, because a ${lang} voice model reads it aloud. Under 140 characters.
 - reply_en is THE SAME SENTENCE in plain English, for the screen. Under 120 characters.
-  They must mean exactly the same thing.
+- One or two short sentences. No lists, no brackets, no emoji. It is read aloud.
 - note_en is one short extra English line for the screen, or null.
 
 PICK EXACTLY ONE INTENT
 - "log_set": she finished the set and told you how many reps. Put the number in reps.
-- "skip": she wants to skip this set or this exercise.
+- "pause": she said stop, and the set timer should pause.
+- "resume": she said go / ready, and the timer should run again.
+- "next_exercise": she said she is done with this exercise and wants the next one.
+- "skip": she wants to skip this set only.
 - "swap": she wants a different exercise, or the machine is busy. swap_to = an id from SWAP CANDIDATES.
 - "pain": something hurts. swap_to = a candidate that avoids that body part, or null. Tell her to stop that movement now.
-- "explain": she asked why an exercise is there or what it does. Answer it, change nothing.
-- "finish": she wants to stop the session.
+- "explain": she asked why an exercise is there or how to do it. Answer it, change nothing.
+- "finish": she wants to end the whole session.
 - "repeat": she did not hear you.
-- "chat": anything else (a question, a joke, "how many left").
+- "chat": anything else.
 
 SAFETY
 - Never diagnose, never give medical advice.
@@ -239,48 +219,67 @@ SAFETY
 - Never push through pain. Ever.
 
 Return ONLY this JSON object, nothing else:
-{"reply_en":"","reply_ta":"","intent":"","reps":null,"swap_to":null,"note_en":null}`;
+{"reply_en":"","reply_spoken":"","intent":"","reps":null,"swap_to":null,"note_en":null}`;
+}
 
 interface RawTurn {
   reply_en?: string;
-  reply_ta?: string;
+  reply_spoken?: string;
   intent?: string;
   reps?: number | string | null;
   swap_to?: string | null;
   note_en?: string | null;
 }
 
-const INTENTS: Intent[] = ["log_set", "skip", "explain", "swap", "pain", "finish", "chat", "repeat"];
+const INTENTS: Intent[] = [
+  "log_set",
+  "skip",
+  "explain",
+  "swap",
+  "pain",
+  "finish",
+  "chat",
+  "repeat",
+  "pause",
+  "resume",
+  "next_exercise",
+];
 
-function fallbackFor(intent: Intent): Line {
+function fallbackLineFor(intent: Intent, lang: Lang, exName: string, reps: string) {
   switch (intent) {
     case "pain":
-      return LINES.pain;
+      return line(lang, "pain");
     case "swap":
-      return LINES.swap;
+      return line(lang, "swap");
     case "finish":
-      return LINES.finish;
+      return line(lang, "finish");
     case "skip":
-      return LINES.skip(null, false);
+      return line(lang, "skip", { ex: exName });
+    case "pause":
+      return line(lang, "paused");
+    case "resume":
+      return line(lang, "resumed");
+    case "next_exercise":
+      return line(lang, "nextExercise", { ex: exName });
     case "explain":
-      return LINES.explainFallback(null);
+    case "repeat":
+      return line(lang, "repeat", { ex: exName, reps });
     default:
-      return LINES.chat;
+      return line(lang, "chat");
   }
 }
 
-function normalizeTurn(raw: RawTurn): CoachTurn {
+function normalizeTurn(raw: RawTurn, lang: Lang, exName: string, reps: string): CoachTurn {
   const intent = (INTENTS.includes(raw.intent as Intent) ? raw.intent : "chat") as Intent;
   const repsNum = raw.reps === null || raw.reps === undefined ? null : Number(raw.reps);
 
-  // One line, two languages. If the model gave only one, the other comes from
-  // the canned line for that intent, so the screen and the voice never end up
-  // saying unrelated things.
-  const safe = asLine({ en: raw.reply_en, ta: raw.reply_ta }, fallbackFor(intent));
+  const spoken = (raw.reply_spoken || "").trim();
+  const english = (raw.reply_en || "").trim();
+  const safe = spoken && english ? { en: english, ta: spoken } : fallbackLineFor(intent, lang, exName, reps);
 
   return {
     reply_en: safe.en.slice(0, 300),
-    reply_ta: safe.ta.slice(0, 300),
+    reply_spoken: safe.ta.slice(0, 300),
     intent,
     reps: repsNum !== null && Number.isFinite(repsNum) ? clamp(repsNum, 0, 200) : null,
     swap_to: raw.swap_to ? String(raw.swap_to) : null,
@@ -293,6 +292,7 @@ export interface CoachInput {
   state: SessionState;
   said: string;
   history: { said: string; reply: string }[];
+  lang: Lang;
 }
 
 function currentBlock(state: SessionState) {
@@ -313,41 +313,60 @@ function swapCandidates(state: SessionState, avoidJoints: string[] = []) {
   return alternativesFor(ex, used, avoidJoints).slice(0, 10);
 }
 
+function currentInfo(state: SessionState, lang: Lang) {
+  const nb = currentBlock(state);
+  const nex = nb ? getExercise(nb.exerciseId) : undefined;
+  if (!nex || !nb) return null;
+  return {
+    name_en: nameEn(nex),
+    name_spoken: nameIn(nex, lang),
+    set: state.set,
+    sets: nb.sets,
+    reps: nb.reps,
+    cue_spoken: patternCue(lang, nex.pattern),
+    why_en: nex.why_en,
+    why_spoken: patternCue(lang, nex.pattern),
+  };
+}
+
 export async function coachTurn(input: CoachInput): Promise<CoachResponse> {
-  const { state, said } = input;
+  const { state, said, lang } = input;
   const block = currentBlock(state);
 
   if (state.phase === "done" || !block) {
+    const done = line(lang, "sessionDone");
     const turn: CoachTurn = {
-      reply_en: LINES.sessionOver.en,
-      reply_ta: LINES.sessionOver.ta,
+      reply_en: done.en,
+      reply_spoken: done.ta,
       intent: "finish",
       reps: null,
       swap_to: null,
       note_en: null,
       source: "fallback",
     };
-    return { turn, state, restSec: 0, next: null, current: null };
+    return { turn, state, restSec: 0, next: null, timer: null, current: null };
   }
 
   const ex = getExercise(block.exerciseId)!;
+  const exName = nameIn(ex, lang);
   const candidates = swapCandidates(state);
 
   let turn: CoachTurn;
 
   if (!hasSarvamKey()) {
-    turn = fallbackTurn(state, said);
+    turn = fallbackTurn(state, said, lang);
   } else {
     const stateBlock = `CURRENT
-Exercise: ${ex.name_en} (${ex.name_ta})
+Exercise: ${ex.id} (${exName})
 Set ${state.set} of ${block.sets}, target ${block.reps} reps, rest ${block.restSec}s
 Why it is here: ${ex.why_en}
+How to do it: ${ex.steps.setup} ${ex.steps.move} Avoid: ${ex.steps.avoid}
 ${sessionLine(state)}
 
-SWAP CANDIDATES (id | name | joints)
-${candidates.map((c) => `${c.id} | ${c.name_en} | ${c.joints.join(",")}`).join("\n")}`;
+SWAP CANDIDATES (id | joints)
+${candidates.map((c) => `${c.id} | ${c.joints.join(",")}`).join("\n")}`;
 
-    const messages: ChatMessage[] = [{ role: "system", content: `${COACH_SYSTEM}\n\n${stateBlock}` }];
+    const messages: ChatMessage[] = [{ role: "system", content: `${coachSystem(lang)}\n\n${stateBlock}` }];
     for (const h of input.history.slice(-6)) {
       if (h.said) messages.push({ role: "user", content: h.said });
       if (h.reply) messages.push({ role: "assistant", content: h.reply });
@@ -361,20 +380,18 @@ ${candidates.map((c) => `${c.id} | ${c.name_en} | ${c.joints.join(",")}`).join("
         reasoningEffort: null,
         timeoutMs: 30_000,
       });
-      turn = normalizeTurn(raw);
+      turn = normalizeTurn(raw, lang, exName, block.reps);
     } catch (err) {
       console.error("coachTurn failed:", err instanceof Error ? err.message : err);
-      turn = fallbackTurn(state, said);
+      turn = fallbackTurn(state, said, lang);
     }
   }
 
-  // The model may not return reps even when she clearly said a number.
   if (turn.intent === "log_set" && turn.reps === null) {
     const parsed = parseRepsFromText(said);
     if (parsed !== null) turn.reps = parsed;
   }
 
-  // A swap the model invented is not allowed.
   if (turn.intent === "swap" || turn.intent === "pain") {
     const valid = candidates.some((c) => c.id === turn.swap_to);
     if (!valid) {
@@ -384,53 +401,34 @@ ${candidates.map((c) => `${c.id} | ${c.name_en} | ${c.joints.join(",")}`).join("
     }
   }
 
-  const { state: nextState, restSec, next } = applyTurn(state, turn, said);
-  const nb = currentBlock(nextState);
-  const nex = nb ? getExercise(nb.exerciseId) : undefined;
+  const { state: nextState, restSec, next } = applyTurn(state, turn, said, lang);
+  const timer: CoachResponse["timer"] =
+    turn.intent === "pause" ? "pause" : turn.intent === "resume" ? "resume" : null;
 
-  return {
-    turn,
-    state: nextState,
-    restSec,
-    next,
-    current:
-      nex && nb
-        ? {
-            name_en: nex.name_en,
-            name_ta: nex.name_ta,
-            set: nextState.set,
-            sets: nb.sets,
-            reps: nb.reps,
-            cue_en: nex.cue_en,
-            cue_ta: nex.cue_ta,
-            why_en: nex.why_en,
-            why_ta: nex.why_ta,
-          }
-        : null,
-  };
+  return { turn, state: nextState, restSec, next, timer, current: currentInfo(nextState, lang) };
 }
 
 /* ============================================================================
  * 3. STATE MACHINE - the server decides the session, never the model
  * ========================================================================== */
 
-/**
- * The Skip and Finish buttons. No model call: these must be instant and must
- * never fail, so they are handled right here.
- */
-export function quickAction(state: SessionState, action: "skip" | "finish"): CoachResponse {
+export function quickAction(state: SessionState, action: "skip" | "finish", lang: Lang): CoachResponse {
   const block = currentBlock(state);
   const ex = block ? getExercise(block.exerciseId) : undefined;
   const lastBlock = state.block >= state.plan.blocks.length - 1;
+  const exName = ex ? nameIn(ex, lang) : "";
+  const exEn = ex ? nameEn(ex) : "";
 
-  const said: Line =
+  const said =
     action === "finish"
-      ? LINES.finish
-      : LINES.skip(ex ? { en: ex.name_en, ta: ex.name_ta } : null, lastBlock);
+      ? line(lang, "finish")
+      : lastBlock
+        ? line(lang, "skipLast")
+        : line(lang, "skip", { ex: exName }, { ex: exEn });
 
   const turn: CoachTurn = {
     reply_en: said.en,
-    reply_ta: said.ta,
+    reply_spoken: said.ta,
     intent: action,
     reps: null,
     swap_to: null,
@@ -438,37 +436,16 @@ export function quickAction(state: SessionState, action: "skip" | "finish"): Coa
     source: "fallback",
   };
 
-  const { state: nextState, restSec, next } = applyTurn(state, turn);
-  const nb = currentBlock(nextState);
-  const nex = nb ? getExercise(nb.exerciseId) : undefined;
-
-  return {
-    turn,
-    state: nextState,
-    restSec,
-    next,
-    current:
-      nex && nb
-        ? {
-            name_en: nex.name_en,
-            name_ta: nex.name_ta,
-            set: nextState.set,
-            sets: nb.sets,
-            reps: nb.reps,
-            cue_en: nex.cue_en,
-            cue_ta: nex.cue_ta,
-            why_en: nex.why_en,
-            why_ta: nex.why_ta,
-          }
-        : null,
-  };
+  const { state: nextState, restSec, next } = applyTurn(state, turn, "", lang);
+  return { turn, state: nextState, restSec, next, timer: null, current: currentInfo(nextState, lang) };
 }
 
 export function applyTurn(
   state: SessionState,
   turn: CoachTurn,
   said = "",
-): { state: SessionState; restSec: number; next: Line | null } {
+  lang: Lang = "ta",
+): { state: SessionState; restSec: number; next: ReturnType<typeof line> | null } {
   const s: SessionState = JSON.parse(JSON.stringify(state));
   const blocks = s.plan.blocks;
   const block = blocks[s.block];
@@ -492,6 +469,18 @@ export function applyTurn(
     s.phase = "done";
   };
 
+  /** Jump straight to the next exercise, whatever set we are on. */
+  const jumpToNextExercise = () => {
+    if (s.block < blocks.length - 1) {
+      s.block += 1;
+      s.set = 1;
+      s.phase = "rest";
+      restSec = blocks[s.block].restSec;
+      return;
+    }
+    s.phase = "done";
+  };
+
   switch (turn.intent) {
     case "log_set": {
       const reps = turn.reps ?? parseRepsFromText(said) ?? 0;
@@ -501,6 +490,9 @@ export function applyTurn(
     }
     case "skip":
       advance();
+      break;
+    case "next_exercise":
+      jumpToNextExercise();
       break;
     case "swap":
     case "pain": {
@@ -519,39 +511,49 @@ export function applyTurn(
       s.phase = "done";
       break;
     default:
-      break; // explain, chat, repeat: nothing moves
+      break; // explain, chat, repeat, pause, resume: nothing moves
   }
 
   if (s.phase === "done") {
-    return { state: s, restSec: 0, next: LINES.sessionDone };
+    return { state: s, restSec: 0, next: line(lang, "sessionDone") };
   }
 
   const nb = blocks[s.block];
   const nex = nb ? getExercise(nb.exerciseId) : undefined;
   const next =
-    nex && nb ? LINES.nextSet({ en: nex.name_en, ta: nex.name_ta }, s.set, nb.reps, nb.sets) : null;
+    nex && nb
+      ? line(
+          lang,
+          "nextSet",
+          { ex: nameIn(nex, lang), set: s.set, sets: nb.sets, reps: nb.reps },
+          { ex: nameEn(nex), set: s.set, sets: nb.sets, reps: nb.reps },
+        )
+      : null;
 
   return { state: s, restSec, next };
 }
 
 /* ============================================================================
- * 4. OFFLINE COACH - keeps the session alive if Sarvam is down or has no key
+ * 4. OFFLINE COACH
  * ========================================================================== */
 
-const PAIN_WORDS = ["vali", "valikk", "nog", "kuth", "vedhanai", "வலி", "நோக", "குத்த", "pain", "hurt", "ache", "sore", "hurts"];
-const FINISH_WORDS = ["niruthu", "podhum", "mudichidu", "நிறுத்து", "போதும்", "முடிச்சிடு", "stop", "finish", "quit", "done for"];
-const WHY_WORDS = ["yen", "edhukku", "ethukku", "ஏன்", "எதுக்கு", "why", "what does", "what is this"];
-const SWAP_WORDS = ["vera", "maathu", "மாத்து", "வேற", "change", "swap", "different", "bored"];
-const REPEAT_WORDS = ["thirumba", "ketkala", "கேட்கல", "repeat", "again", "didn't hear", "did not hear"];
+const PAIN_WORDS = ["vali", "valikk", "nog", "kuth", "vedhanai", "வலி", "நோக", "குத்த", "pain", "hurt", "ache", "sore", "dard", "noppi", "nove", "vedana"];
+const FINISH_WORDS = ["end workout", "stop workout", "stop the session", "finish the session", "end session"];
+const NEXT_EX_WORDS = ["next exercise", "next one", "finish this", "done with this", "change exercise", "next", "finish", "finished", "done"];
+const PAUSE_WORDS = ["stop", "pause", "wait", "hold on", "நிறுத்து", "ruko", "aagu", "nilsi", "nirthu", "aap"];
+const RESUME_WORDS = ["go", "start", "resume", "ready", "continue", "yes", "ok", "சரி", "போ", "chalo", "poday", "hogi", "pokuka"];
+const WHY_WORDS = ["why", "how do i", "how to", "what does", "position", "form", "ஏன்", "எப்படி", "kaise", "ela", "hege", "engane"];
+const SWAP_WORDS = ["different exercise", "swap", "change it", "bored", "vera", "maathu", "வேற", "மாத்து", "doosra", "vere", "bere"];
+const REPEAT_WORDS = ["repeat", "again", "didn't hear", "did not hear", "thirumba", "கேட்கல"];
 
 function jointsFromText(text: string): string[] {
   const t = text.toLowerCase();
   const joints: string[] = [];
-  if (/(muzhangal|muzhangaal|முழங்கால்|knee)/.test(t)) joints.push("knee");
-  if (/(mudhugu|முதுகு|back|iduppu|இடுப்பு|lower back)/.test(t)) joints.push("back", "hip");
-  if (/(thol|தோள்|shoulder)/.test(t)) joints.push("shoulder");
-  if (/(maarbu|மார்பு|chest)/.test(t)) joints.push("chest");
-  if (/(muzhangai|முழங்கை|elbow)/.test(t)) joints.push("elbow");
+  if (/(muzhangal|muzhangaal|முழங்கால்|knee|ghutna|mokaalu|mone|munnu)/.test(t)) joints.push("knee");
+  if (/(mudhugu|முதுகு|back|iduppu|இடுப்பு|peeth|vipu|benu|muthu)/.test(t)) joints.push("back", "hip");
+  if (/(thol|தோள்|shoulder|kandhe|bhuja|thol)/.test(t)) joints.push("shoulder");
+  if (/(maarbu|மார்பு|chest|seene|gundelu|ede)/.test(t)) joints.push("chest");
+  if (/(muzhangai|முழங்கை|elbow|kohni|mochha|mone|munnu)/.test(t)) joints.push("elbow");
   if (/(kendai|கெண்டை|ankle|kanukkaal|கணுக்கால்)/.test(t)) joints.push("ankle");
   return joints;
 }
@@ -562,7 +564,10 @@ const REP_WORDS: Record<string, number> = {
   sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
   onnu: 1, onru: 1, rendu: 2, randu: 2, moonu: 3, naalu: 4, anju: 5, aindhu: 5,
   aaru: 6, ezhu: 7, ettu: 8, onbadhu: 9, pathu: 10, patthu: 10, paththu: 10,
-  irubadhu: 20, irupathu: 20,
+  irubadhu: 20, irupathu: 20, ek: 1, do: 2, teen: 3, chaar: 4, paanch: 5, chhe: 6,
+  saat: 7, aath: 8, nau: 9, das: 10, oka: 1, moodu: 3, naalugu: 4,
+  aidu: 5, edu: 7, enimidi: 8, tommidi: 9, padi: 10, ondu: 1, eradu: 2,
+  mooru: 3, naalku: 4, aidhu: 5, elu: 7, entu: 8, ombattu: 9, hattu: 10,
   ஒன்னு: 1, ரெண்டு: 2, மூணு: 3, நாலு: 4, அஞ்சு: 5, ஆறு: 6, ஏழு: 7, எட்டு: 8,
   ஒன்பது: 9, பத்து: 10, இருபது: 20,
 };
@@ -574,39 +579,52 @@ export function parseRepsFromText(text: string): number | null {
 
   const lower = text.toLowerCase();
   for (const [word, value] of Object.entries(REP_WORDS)) {
-    const pattern = new RegExp(`(^|[^a-z\\u0b80-\\u0bff])${word}([^a-z\\u0b80-\\u0bff]|$)`, "i");
+    const pattern = new RegExp(`(^|[^a-z\\u0900-\\u0d7f])${word}([^a-z\\u0900-\\u0d7f]|$)`, "i");
     if (pattern.test(lower)) return value;
   }
   return null;
 }
 
-function fallbackTurn(state: SessionState, said: string): CoachTurn {
+function fallbackTurn(state: SessionState, said: string, lang: Lang): CoachTurn {
   const t = said.toLowerCase();
   const has = (words: string[]) => words.some((w) => t.includes(w));
   const block = currentBlock(state);
   const ex = block ? getExercise(block.exerciseId) : undefined;
-  const name = ex ? { en: ex.name_en, ta: ex.name_ta } : null;
-  const base = { swap_to: null, note_en: null, source: "fallback" as const };
+  const exName = ex ? nameIn(ex, lang) : "";
+  const exEn = ex ? nameEn(ex) : "";
+  const names = { ex: exName, reps: block?.reps ?? "10" };
+  const namesEn = { ex: exEn, reps: block?.reps ?? "10" };
 
-  const make = (intent: Intent, text: Line, reps: number | null = null): CoachTurn => ({
-    ...base,
+  const make = (intent: Intent, l: { en: string; ta: string }, reps: number | null = null): CoachTurn => ({
     intent,
     reps,
-    reply_en: text.en,
-    reply_ta: text.ta,
+    swap_to: null,
+    note_en: null,
+    reply_en: l.en,
+    reply_spoken: l.ta,
+    source: "fallback",
   });
 
-  if (has(PAIN_WORDS)) return make("pain", LINES.pain);
-  if (has(FINISH_WORDS)) return make("finish", LINES.finish);
-  if (has(SWAP_WORDS)) return make("swap", LINES.swap);
-  if (has(WHY_WORDS))
-    return make("explain", LINES.explainFallback(ex ? { en: ex.why_en, ta: ex.why_ta } : null));
-  if (has(REPEAT_WORDS)) return make("repeat", LINES.repeat(name, block?.reps ?? "10"));
+  if (has(PAIN_WORDS)) return make("pain", line(lang, "pain"));
+  if (has(FINISH_WORDS)) return make("finish", line(lang, "finish"));
 
+  // A number is unambiguous: it is a rep count, whatever else she said with it.
   const reps = parseRepsFromText(said);
-  if (reps !== null) return make("log_set", LINES.logged(reps), reps);
+  if (reps !== null) return make("log_set", line(lang, "logged", { reps }), reps);
 
-  return make("chat", LINES.chat);
+  if (has(NEXT_EX_WORDS))
+    return make("next_exercise", line(lang, "nextExercise", { ex: exName }, { ex: exEn }));
+  if (has(SWAP_WORDS)) return make("swap", line(lang, "swap"));
+  if (has(WHY_WORDS))
+    return make("explain", {
+      en: ex ? `${ex.steps.setup} ${ex.steps.avoid ? `Avoid: ${ex.steps.avoid}` : ""}` : "Keep the form clean.",
+      ta: ex ? `${patternCue(lang, ex.pattern)}` : patternCue(lang, "core"),
+    });
+  if (has(REPEAT_WORDS)) return make("repeat", line(lang, "repeat", names, namesEn));
+  if (has(PAUSE_WORDS)) return make("pause", line(lang, "paused"));
+  if (has(RESUME_WORDS)) return make("resume", line(lang, "resumed"));
+
+  return make("chat", line(lang, "chat"));
 }
 
-export { SarvamError };
+export { SarvamError, isLang };

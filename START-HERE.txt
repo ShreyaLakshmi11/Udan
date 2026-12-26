@@ -18,5 +18,10 @@ UDAN - START HERE
    and Settings -> Build & Development Settings -> Framework Preset = Next.js.
    Then redeploy.
 
+5. History on the server (optional but nice for the demo):
+   Vercel -> Storage -> Create Database -> Postgres -> Connect to the udan project.
+   Vercel adds DATABASE_URL itself; just redeploy. The tables create themselves.
+   Leave it out and history is kept in the browser, exactly as before.
+
 The full instructions, the demo script and the troubleshooting table are in README.md.
 Every Sarvam call is in lib/sarvam.ts - that is the only file you touch to change the voice or model.

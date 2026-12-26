@@ -1,7 +1,7 @@
 "use client";
 
-import { getExercise } from "@/lib/exercises";
-import { GROUP_EN } from "@/lib/lines";
+import EquipmentIcon from "./EquipmentIcon";
+import { GROUP_EN, getExercise, nameEn } from "@/lib/exercises";
 import type { SessionPlan } from "@/lib/types";
 
 export default function PlanScreen({
@@ -26,9 +26,11 @@ export default function PlanScreen({
           const meta = [ex ? GROUP_EN[ex.group] : "", b.load_en].filter(Boolean).join(" · ");
           return (
             <div className="plan-row" key={`${b.exerciseId}-${i}`}>
-              <div className="plan-index">{i + 1}</div>
+              <div className="plan-icon">
+                <EquipmentIcon equipment={ex?.equipment ?? "none"} size={22} />
+              </div>
               <div className="plan-main">
-                <div className="plan-name">{ex?.name_en || b.exerciseId}</div>
+                <div className="plan-name">{ex ? nameEn(ex) : b.exerciseId}</div>
                 <div className="plan-meta">{meta}</div>
               </div>
               <div className="plan-dose">

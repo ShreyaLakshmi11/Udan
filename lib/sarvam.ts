@@ -16,6 +16,8 @@
  * It is never sent to the browser. Only the /api routes import this file.
  */
 
+import { DEFAULT_LANG, langOption, type Lang } from "./lang";
+
 const BASE_URL = process.env.SARVAM_BASE_URL || "https://api.sarvam.ai";
 
 /** Model choices. Change these strings to change models - nothing else. */
@@ -36,7 +38,7 @@ export const MODELS = {
   chat: process.env.SARVAM_CHAT_MODEL || "sarvam-105b-conversations",
   /** chat model for building the session plan (the bigger reasoning model) */
   chatPlan: process.env.SARVAM_PLAN_MODEL || "sarvam-105b",
-  /** language for both speech directions */
+  /** default language code, used if a request does not name one */
   language: process.env.SARVAM_LANGUAGE || "ta-IN",
 };
 
@@ -98,12 +100,13 @@ async function readError(res: Response): Promise<string> {
 async function sttOnce(
   audio: Blob,
   filename: string,
+  lang: Lang,
 ): Promise<{ transcript: string; language_code: string; model: string; mode: string }> {
   const form = new FormData();
   form.append("file", audio, filename);
   form.append("model", MODELS.stt);
   form.append("mode", MODELS.sttMode);
-  form.append("language_code", MODELS.language);
+  form.append("language_code", langOption(lang).code);
 
   const res = await fetch(`${BASE_URL}/speech-to-text`, {
     method: "POST",
@@ -123,7 +126,7 @@ async function sttOnce(
   const data = (await res.json()) as { transcript?: string; language_code?: string };
   return {
     transcript: (data.transcript || "").trim(),
-    language_code: data.language_code || MODELS.language,
+    language_code: data.language_code || langOption(lang).code,
     model: MODELS.stt,
     mode: MODELS.sttMode,
   };
@@ -141,15 +144,16 @@ async function sttOnce(
 export async function transcribeAudio(
   audio: Blob,
   filename = "clip.wav",
+  lang: Lang = DEFAULT_LANG,
 ): Promise<{ transcript: string; language_code: string; model: string; mode: string }> {
   try {
-    return await sttOnce(audio, filename);
+    return await sttOnce(audio, filename, lang);
   } catch (err) {
     if (!(err instanceof SarvamError)) throw err;
     if (err.status < 500) throw err; // 400 / 401 / 402 / 429: retrying will not help
 
     try {
-      return await sttOnce(audio, filename);
+      return await sttOnce(audio, filename, lang);
     } catch (again) {
       if (again instanceof SarvamError) {
         throw new SarvamError(`Speech to text failed (${again.status})`, again.status, again.detail);
@@ -165,8 +169,10 @@ export async function transcribeAudio(
  * -------------------------------------------------------------------------- */
 export async function synthesizeSpeech(
   text: string,
-  opts: { speaker?: string; pace?: number } = {},
+  opts: { speaker?: string; pace?: number; lang?: Lang } = {},
 ): Promise<{ audio: ArrayBuffer; contentType: string }> {
+  const lang = opts.lang ?? DEFAULT_LANG;
+  const voice = langOption(lang);
   const clean = text.trim().slice(0, 2400);
   if (!clean) throw new SarvamError("Nothing to speak", 400, "empty_text");
 
@@ -175,8 +181,8 @@ export async function synthesizeSpeech(
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       text: clean,
-      language_code: MODELS.language,
-      speaker: opts.speaker || MODELS.ttsSpeaker,
+      language_code: voice.code,
+      speaker: opts.speaker || voice.speaker || MODELS.ttsSpeaker,
       model: MODELS.tts,
       pace: opts.pace ?? 1.0,
       speech_sample_rate: 22050,

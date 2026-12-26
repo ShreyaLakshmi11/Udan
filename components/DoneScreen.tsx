@@ -1,9 +1,17 @@
 "use client";
 
-import { getExercise } from "@/lib/exercises";
+import { getExercise, nameEn } from "@/lib/exercises";
 import type { SessionState } from "@/lib/types";
 
-export default function DoneScreen({ state, onNew }: { state: SessionState; onNew: () => void }) {
+export default function DoneScreen({
+  state,
+  onNew,
+  onHistory,
+}: {
+  state: SessionState;
+  onNew: () => void;
+  onHistory: () => void;
+}) {
   const totalSets = state.log.length;
   const totalReps = state.log.reduce((n, l) => n + l.reps, 0);
   const started = new Date(state.startedAt).getTime();
@@ -16,7 +24,7 @@ export default function DoneScreen({ state, onNew }: { state: SessionState; onNe
     <div>
       <h1 className="screen-title">Session done</h1>
       <p className="screen-sub">
-        Good work. Saved. Next session starts a little harder than this one.
+        Good work. Saved to your history. Next session starts a little harder than this one.
       </p>
 
       <div className="stats">
@@ -40,7 +48,7 @@ export default function DoneScreen({ state, onNew }: { state: SessionState; onNe
           const reps = best.get(i) || 0;
           return (
             <div className="summary-row" key={`${b.exerciseId}-${i}`}>
-              <span>{ex?.name_en || b.exerciseId}</span>
+              <span>{ex ? nameEn(ex) : b.exerciseId}</span>
               <span className={reps > 0 ? "" : "muted"}>{reps > 0 ? `${reps} reps` : "—"}</span>
             </div>
           );
@@ -51,6 +59,10 @@ export default function DoneScreen({ state, onNew }: { state: SessionState; onNe
 
       <button type="button" className="btn btn-primary" onClick={onNew}>
         New session
+      </button>
+
+      <button type="button" className="btn btn-ghost" style={{ marginTop: 10, width: "100%" }} onClick={onHistory}>
+        See your history
       </button>
 
       <p className="footer-note">

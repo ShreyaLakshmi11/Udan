@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/apiError";
 import { transcribeAudio } from "@/lib/sarvam";
+import { DEFAULT_LANG, isLang } from "@/lib/lang";
+import { clientIp, takeCall } from "@/lib/limits";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -21,6 +23,14 @@ function filenameFor(type: string): string {
  */
 export async function POST(req: Request) {
   try {
+    const limit = takeCall(clientIp(req));
+    if (!limit.ok) {
+      return NextResponse.json(
+        { error: limit.error, detail: limit.detail, status: limit.status },
+        { status: limit.status },
+      );
+    }
+
     const form = await req.formData();
     const audio = form.get("audio");
 
@@ -33,7 +43,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ transcript: "", tooShort: true });
     }
 
-    const result = await transcribeAudio(blob, filenameFor(blob.type || ""));
+    const rawLang = form.get("lang");
+    const lang = isLang(rawLang) ? rawLang : DEFAULT_LANG;
+    const result = await transcribeAudio(blob, filenameFor(blob.type || ""), lang);
     return NextResponse.json(result);
   } catch (err) {
     return errorResponse(err);

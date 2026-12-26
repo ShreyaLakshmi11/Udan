@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/apiError";
 import { buildPlan } from "@/lib/coach";
 import type { HistoryEntry } from "@/lib/types";
+import { DEFAULT_LANG, isLang } from "@/lib/lang";
+import { clientIp, takeCall } from "@/lib/limits";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -14,8 +16,21 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as { goal?: string; history?: HistoryEntry[] };
-    const plan = await buildPlan(String(body.goal || ""), Array.isArray(body.history) ? body.history : []);
+    const limit = takeCall(clientIp(req));
+    if (!limit.ok) {
+      return NextResponse.json(
+        { error: limit.error, detail: limit.detail, status: limit.status },
+        { status: limit.status },
+      );
+    }
+
+    const body = (await req.json()) as { goal?: string; history?: HistoryEntry[]; lang?: string };
+    const lang = isLang(body.lang) ? body.lang : DEFAULT_LANG;
+    const plan = await buildPlan(
+      String(body.goal || ""),
+      Array.isArray(body.history) ? body.history : [],
+      lang,
+    );
     return NextResponse.json({ plan });
   } catch (err) {
     return errorResponse(err);

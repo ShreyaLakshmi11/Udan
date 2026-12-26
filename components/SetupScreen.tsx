@@ -1,6 +1,8 @@
 "use client";
 
+import LangPicker from "./LangPicker";
 import VoiceInput from "./VoiceInput";
+import type { Lang } from "@/lib/lang";
 import type { HistoryEntry } from "@/lib/types";
 
 const QUICK_GOALS = [
@@ -20,6 +22,9 @@ export default function SetupScreen({
   history,
   error,
   onError,
+  lang,
+  setLang,
+  onHistory,
 }: {
   goal: string;
   setGoal: (v: string) => void;
@@ -29,6 +34,9 @@ export default function SetupScreen({
   history: HistoryEntry[];
   error: string | null;
   onError: (m: string) => void;
+  lang: Lang;
+  setLang: (l: Lang) => void;
+  onHistory: () => void;
 }) {
   const last = history[history.length - 1];
 
@@ -41,8 +49,8 @@ export default function SetupScreen({
           Udan <span>builds it</span>.
         </h1>
         <p className="hero-sub">
-          A Tamil voice coach for the gym. State your goal and it builds the session, calls every set and
-          rest out loud, and logs your reps by voice. Your hands never leave the bar.
+          A voice coach for the gym, in your language. State your goal and it builds the session, calls
+          every set and rest out loud, and logs your reps by voice. Your hands never leave the bar.
         </p>
       </div>
 
@@ -57,6 +65,8 @@ export default function SetupScreen({
       )}
 
       {error && <div className="banner error">{error}</div>}
+
+      <LangPicker value={lang} onChange={setLang} />
 
       <div className="card">
         <label className="field-label" htmlFor="goal">
@@ -92,6 +102,18 @@ export default function SetupScreen({
           <span>
             {last.totalSets} sets, {last.totalReps} reps
           </span>
+          <span style={{ opacity: 0.6 }}>·</span>
+          <button type="button" className="link-btn" onClick={onHistory}>
+            History
+          </button>
+        </div>
+      )}
+
+      {!last && (
+        <div className="history-note">
+          <button type="button" className="link-btn" onClick={onHistory}>
+            See your history
+          </button>
         </div>
       )}
 

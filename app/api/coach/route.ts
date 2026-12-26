@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/apiError";
 import { coachTurn, quickAction } from "@/lib/coach";
 import type { SessionState } from "@/lib/types";
+import { DEFAULT_LANG, isLang } from "@/lib/lang";
+import { clientIp, takeCall } from "@/lib/limits";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -15,11 +17,20 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request) {
   try {
+    const limit = takeCall(clientIp(req));
+    if (!limit.ok) {
+      return NextResponse.json(
+        { error: limit.error, detail: limit.detail, status: limit.status },
+        { status: limit.status },
+      );
+    }
+
     const body = (await req.json()) as {
       state?: SessionState;
       said?: string;
       history?: { said: string; reply: string }[];
       action?: "skip" | "finish";
+      lang?: string;
     };
 
     const state = body.state;
@@ -27,14 +38,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing session state" }, { status: 400 });
     }
 
+    const lang = isLang(body.lang) ? body.lang : DEFAULT_LANG;
+
     if (body.action === "skip" || body.action === "finish") {
-      return NextResponse.json(quickAction(state, body.action));
+      return NextResponse.json(quickAction(state, body.action, lang));
     }
 
     const result = await coachTurn({
       state,
       said: String(body.said || "").slice(0, 600),
       history: Array.isArray(body.history) ? body.history.slice(-6) : [],
+      lang,
     });
 
     return NextResponse.json(result);

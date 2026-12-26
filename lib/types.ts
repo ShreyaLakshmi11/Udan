@@ -1,21 +1,32 @@
+import type { Lang } from "./lang";
 import type { Line } from "./lines";
 
 export type MuscleGroup = "legs" | "push" | "pull" | "core" | "full";
+export type Equipment = "none" | "dumbbell" | "barbell" | "machine" | "cable";
+export type Pattern =
+  | "squat"
+  | "hinge"
+  | "press"
+  | "pull"
+  | "curl"
+  | "raise"
+  | "core"
+  | "lunge"
+  | "calf"
+  | "cardio";
 
 export interface CatalogExercise {
   id: string;
-  /** English name, shown on screen. */
-  name_en: string;
-  /** Tamil name, sent to the voice. */
-  name_ta: string;
+  /** Spoken name in every supported language. */
+  name: Record<Lang, string>;
   group: MuscleGroup;
-  equipment: "none" | "dumbbell" | "barbell" | "machine" | "cable";
-  pattern: "squat" | "hinge" | "press" | "pull" | "curl" | "raise" | "core" | "lunge" | "calf" | "cardio";
+  equipment: Equipment;
+  pattern: Pattern;
   joints: string[];
+  /** One line of English, for the screen and for the model's context. */
   why_en: string;
-  why_ta: string;
-  cue_en: string;
-  cue_ta: string;
+  /** The card's how-to, in English: position, movement, the mistake to avoid. */
+  steps: { setup: string; move: string; avoid: string };
 }
 
 export interface PlanItem {
@@ -29,9 +40,10 @@ export interface PlanItem {
 export interface SessionPlan {
   id: string;
   title_en: string;
-  title_ta: string;
+  /** The same title in her language, for the voice. */
+  title_spoken: string;
   focus_en: string;
-  focus_ta: string;
+  focus_spoken: string;
   blocks: PlanItem[];
   createdAt: string;
   source?: "ai" | "fallback";
@@ -56,11 +68,23 @@ export interface SessionState {
   startedAt: string;
 }
 
-export type Intent = "log_set" | "skip" | "explain" | "swap" | "pain" | "finish" | "chat" | "repeat";
+export type Intent =
+  | "log_set"
+  | "skip"
+  | "explain"
+  | "swap"
+  | "pain"
+  | "finish"
+  | "chat"
+  | "repeat"
+  | "pause"
+  | "resume"
+  | "next_exercise";
 
 export interface CoachTurn {
   reply_en: string;
-  reply_ta: string;
+  /** The spoken version, in the session language. */
+  reply_spoken: string;
   intent: Intent;
   reps: number | null;
   swap_to: string | null;
@@ -74,23 +98,24 @@ export interface CoachResponse {
   restSec: number;
   /** The line to say when the rest ends. */
   next: Line | null;
+  /** What the client should do with the set timer, if anything. */
+  timer: "start" | "pause" | "resume" | null;
   current: {
     name_en: string;
-    name_ta: string;
+    name_spoken: string;
     set: number;
     sets: number;
     reps: string;
-    cue_en: string;
-    cue_ta: string;
+    cue_spoken: string;
     why_en: string;
-    why_ta: string;
+    why_spoken: string;
   } | null;
 }
 
 export interface HistoryEntry {
   date: string;
   title_en: string;
-  title_ta: string;
+  title_spoken: string;
   exercises: { id: string; name_en: string; reps: number }[];
   totalSets: number;
   totalReps: number;

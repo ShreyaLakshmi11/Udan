@@ -39,14 +39,15 @@ export function stopSpeaking(): void {
   element.currentTime = 0;
 }
 
-async function fetchAudio(text: string): Promise<string> {
-  const cached = cache.get(text);
+async function fetchAudio(text: string, lang: string): Promise<string> {
+  const key = `${lang}:${text}`;
+  const cached = cache.get(key);
   if (cached) return cached;
 
   const res = await fetch("/api/tts", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, lang }),
   });
 
   if (!res.ok) {
@@ -62,7 +63,7 @@ async function fetchAudio(text: string): Promise<string> {
 
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
-  cache.set(text, url);
+  cache.set(key, url);
 
   if (cache.size > 40) {
     const oldest = cache.keys().next().value as string | undefined;
@@ -76,11 +77,11 @@ async function fetchAudio(text: string): Promise<string> {
 }
 
 /** Speaks the text and resolves when the audio has finished playing. */
-export async function speak(text: string): Promise<void> {
+export async function speak(text: string, lang = "ta"): Promise<void> {
   const clean = text.trim();
   if (!clean) return;
 
-  const url = await fetchAudio(clean);
+  const url = await fetchAudio(clean, lang);
   const el = audioEl();
   el.src = url;
   el.volume = 1;
@@ -124,8 +125,8 @@ export async function speak(text: string): Promise<void> {
 }
 
 /** Speaks without waiting, for prefetch-style use. */
-export function prefetch(text: string): void {
+export function prefetch(text: string, lang = "ta"): void {
   const clean = text.trim();
-  if (!clean || cache.has(clean)) return;
-  void fetchAudio(clean).catch(() => undefined);
+  if (!clean || cache.has(`${lang}:${clean}`)) return;
+  void fetchAudio(clean, lang).catch(() => undefined);
 }

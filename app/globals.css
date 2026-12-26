@@ -468,7 +468,7 @@ textarea {
 .exercise-card {
   position: relative;
   overflow: hidden;
-  padding: 20px 18px 18px;
+  padding: 15px 15px 14px;
   border-radius: 24px;
   background:
     radial-gradient(420px 200px at 100% 0%, rgba(255, 176, 32, 0.1), transparent 65%),
@@ -487,7 +487,7 @@ textarea {
 
 .exercise-name {
   font-family: var(--latin);
-  font-size: clamp(26px, 7.8vw, 33px);
+  font-size: clamp(23px, 6.6vw, 29px);
   letter-spacing: -0.4px;
   line-height: 1.18;
   font-weight: 700;
@@ -496,9 +496,9 @@ textarea {
 }
 
 .exercise-en {
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--muted-2);
-  margin-top: 5px;
+  margin-top: 3px;
   letter-spacing: 0.3px;
 }
 
@@ -506,8 +506,8 @@ textarea {
   display: flex;
   align-items: center;
   gap: 18px;
-  margin-top: 16px;
-  padding-top: 15px;
+  margin-top: 10px;
+  padding-top: 10px;
   border-top: 1px solid var(--line);
 }
 
@@ -573,11 +573,11 @@ textarea {
 /* transcript */
 
 .talk {
-  margin-top: 14px;
+  margin-top: 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-height: 64px;
+  gap: 6px;
+  min-height: 44px;
 }
 
 .bubble {
@@ -618,17 +618,17 @@ textarea {
 
 .dock {
   margin-top: auto;
-  padding-top: 18px;
+  padding-top: 10px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 .mic-shell {
   position: relative;
-  width: 132px;
-  height: 132px;
+  width: 112px;
+  height: 112px;
   display: grid;
   place-items: center;
 }
@@ -645,8 +645,8 @@ textarea {
 
 .mic-btn {
   position: relative;
-  width: 104px;
-  height: 104px;
+  width: 90px;
+  height: 90px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -702,7 +702,7 @@ textarea {
 
 .mic-label {
   font-family: var(--latin);
-  font-size: 14.5px;
+  font-size: 13.5px;
   color: var(--muted);
   text-align: center;
   min-height: 20px;
@@ -966,4 +966,359 @@ textarea {
     padding-left: 22px;
     padding-right: 22px;
   }
+}
+
+/* ---------- language picker ---------- */
+
+.lang-block {
+  margin-bottom: 12px;
+}
+
+.lang-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 0 4px;
+}
+
+.lang-row::-webkit-scrollbar {
+  display: none;
+}
+
+.lang-chip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 62px;
+  padding: 7px 8px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  transition: all 0.15s ease;
+}
+
+.lang-chip.on {
+  border-color: rgba(255, 176, 32, 0.7);
+  background: var(--accent-soft);
+}
+
+.lang-native {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.lang-label {
+  font-size: 9.5px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.lang-chip.on .lang-label {
+  color: var(--accent);
+}
+
+/* ---------- exercise card: head, equipment, timer, steps ---------- */
+
+.exercise-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.exercise-head-main {
+  min-width: 0;
+}
+
+.equip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  color: rgba(255, 255, 255, 0.5);
+  padding-top: 2px;
+}
+
+.equip-label {
+  font-size: 8.5px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.timer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.timer-btn {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--surface-3);
+  border: 1px solid var(--line-strong);
+  display: grid;
+  place-items: center;
+  color: #cfd8e3;
+}
+
+.timer-btn.on {
+  background: var(--accent-soft);
+  border-color: rgba(255, 176, 32, 0.6);
+  color: var(--accent);
+}
+
+.timer-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.timer-num {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.timer-bar {
+  height: 4px;
+  border-radius: 99px;
+  background: #1b222c;
+  margin-top: 6px;
+  overflow: hidden;
+}
+
+.timer-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--ok), var(--accent));
+  transition: width 0.25s linear;
+}
+
+.timer-label {
+  flex: 0 0 auto;
+  font-size: 9px;
+  letter-spacing: 0.9px;
+  color: var(--muted-2);
+}
+
+.steps {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.step {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+}
+
+.step-k {
+  flex: 0 0 42px;
+  font-size: 9px;
+  letter-spacing: 0.6px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.step-k.avoid {
+  color: var(--danger);
+}
+
+.step-v {
+  font-size: 12px;
+  line-height: 1.32;
+  color: #c6d1dd;
+}
+
+.plan-icon {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  display: grid;
+  place-items: center;
+  color: #9fb0c4;
+}
+
+.dose-row {
+  margin-top: 12px;
+  padding-top: 12px;
+}
+
+/* ---------- optional camera form check ---------- */
+
+.camera {
+  margin-top: 10px;
+  border-radius: 16px;
+  border: 1px solid var(--line-strong);
+  background: #0d1117;
+  overflow: hidden;
+}
+
+.camera-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 34vh;
+  background: #05070a;
+}
+
+.camera-video,
+.camera-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.camera-canvas {
+  pointer-events: none;
+}
+
+.camera-badge {
+  position: absolute;
+  left: 9px;
+  bottom: 9px;
+  padding: 5px 10px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+
+.camera-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.camera-foot {
+  padding: 9px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.camera-hint {
+  font-size: 12.5px;
+  color: #c8d3df;
+}
+
+.camera-fallback {
+  margin-top: 10px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  background: rgba(255, 176, 32, 0.08);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #ffdca8;
+}
+
+.toggles {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+}
+
+/* History screen: a plain text link inside a note line. */
+.link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent, #f5a623);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* History screen: plain rows, no boxed pills. */
+.hist-card {
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.hist-card:hover {
+  border-color: rgba(255, 176, 32, 0.4);
+}
+
+.hist-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.hist-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.hist-meta .sep {
+  color: var(--muted-2);
+}
+
+.hist-ex {
+  margin-top: 5px;
+  font-size: 13.5px;
+  color: var(--muted-2);
+}
+
+.hist-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted-2);
+}
+
+.hist-sets {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.hist-set {
+  padding: 4px 0;
+  font-size: 13.5px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-set span {
+  color: var(--accent);
+  font-weight: 600;
 }
