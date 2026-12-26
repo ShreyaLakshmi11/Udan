@@ -23,6 +23,7 @@ export function sessionToHistory(state: SessionState): HistoryEntry {
   }
   return {
     date: new Date().toISOString().slice(0, 10),
+    difficulty: state.difficulty,
     title_en: state.plan.title_en,
     title_spoken: state.plan.title_spoken,
     exercises: state.plan.blocks.map((b, i) => ({
@@ -56,3 +57,37 @@ export function clearHistory(): void {
 }
 
 export type { SessionPlan };
+
+/* ---------------------------------------------------------------- measurements --- */
+
+const MEASURE_KEY = "udan.measure.v1";
+
+export interface Measure {
+  date: string;
+  weightKg: number | null;
+  bodyFat: number | null;
+}
+
+export function loadMeasures(): Measure[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(MEASURE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Measure[]) : [];
+    return Array.isArray(parsed) ? parsed.slice(-90) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveMeasure(entry: Measure): Measure[] {
+  if (typeof window === "undefined") return [];
+  const all = [...loadMeasures().filter((m) => m.date !== entry.date), entry]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-90);
+  try {
+    window.localStorage.setItem(MEASURE_KEY, JSON.stringify(all));
+  } catch {
+    /* storage blocked */
+  }
+  return all;
+}

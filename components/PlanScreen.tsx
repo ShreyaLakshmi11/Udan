@@ -1,6 +1,5 @@
 "use client";
 
-import Reveal from "./Reveal";
 
 import EquipmentIcon from "./EquipmentIcon";
 import { GROUP_EN, getExercise, nameEn } from "@/lib/exercises";
@@ -27,8 +26,7 @@ export default function PlanScreen({
           const ex = getExercise(b.exerciseId);
           const meta = [ex ? GROUP_EN[ex.group] : "", b.load_en].filter(Boolean).join(" · ");
           return (
-            <Reveal key={`${b.exerciseId}-${i}`} delay={i * 70}>
-            <div className="plan-row">
+                        <div className="plan-row">
               <div className="plan-icon">
                 <EquipmentIcon equipment={ex?.equipment ?? "none"} size={22} />
               </div>
@@ -41,8 +39,7 @@ export default function PlanScreen({
                 <small>rest {b.restSec}s</small>
               </div>
             </div>
-            </Reveal>
-          );
+              );
         })}
       </div>
 

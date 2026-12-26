@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import {
   checkFrame,
+  framing,
   IssueDebouncer,
   ISSUE_EN,
-  ISSUE_TEXT,
   issueText,
-  RepCounter,
+  needsLegs,
   personVisible,
+  RepCounter,
   type IssueId,
   type Landmarks,
 } from "@/lib/formChecks";
@@ -16,6 +17,8 @@ import type { Lang } from "@/lib/lang";
 import { loadPoseLandmarker, openCamera, PoseError, type PoseLandmarker } from "@/lib/pose";
 
 type Status = "loading" | "running" | "unavailable";
+type Light = "unknown" | "ok" | "dark";
+type Body = "none" | "upper" | "full";
 
 const CONNECTIONS: [number, number][] = [
   [11, 12],
@@ -33,12 +36,20 @@ const CONNECTIONS: [number, number][] = [
 ];
 
 /**
- * Optional camera form check.
+ * Optional camera form check, and honest about what it can do.
  *
  * Everything happens in the browser: MediaPipe finds the joints, the checks in
  * lib/formChecks.ts judge them, and the skeleton is drawn on a canvas over the
- * video. No server call, no API cost, no key. If the camera is refused or the
- * model will not load, it reports that once and the voice session carries on.
+ * video. No server call, no API cost, no key.
+ *
+ * What it needs, and says so on screen instead of failing quietly:
+ *  - a propped-up phone, 2 to 3 metres back, so the whole body is in frame for
+ *    leg exercises,
+ *  - enough light for the pose model to hold a lock,
+ *  - one person in frame.
+ *
+ * When any of those is missing it stops counting and says which one, rather than
+ * quietly logging the wrong number. The voice coach keeps working regardless.
  */
 export default function CameraMode({
   pattern,
@@ -47,6 +58,7 @@ export default function CameraMode({
   onReps,
   onCorrection,
   onUnavailable,
+  onVoiceOnly,
 }: {
   pattern: string;
   targetReps: number;
@@ -54,6 +66,7 @@ export default function CameraMode({
   onReps: (count: number) => void;
   onCorrection: (line: { en: string; ta: string }) => void;
   onUnavailable: (reason: string) => void;
+  onVoiceOnly: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -68,8 +81,12 @@ export default function CameraMode({
   const [attempt, setAttempt] = useState(0);
   const [reps, setReps] = useState(0);
   const [cue, setCue] = useState<string | null>(null);
-  const [personSeen, setPersonSeen] = useState(false);
+  const [body, setBody] = useState<Body>("none");
+  const [light, setLight] = useState<Light>("unknown");
   const lastSeenRef = useRef(0);
+  const lightAtRef = useRef(0);
+
+  const legs = needsLegs(pattern);
 
   useEffect(() => {
     let cancelled = false;
@@ -118,7 +135,7 @@ export default function CameraMode({
       }
     }
 
-    function draw(lm: Landmarks | null) {
+    function draw(lm: Landmarks | null, good: boolean) {
       const canvas = canvasRef.current;
       const video = videoRef.current;
       if (!canvas || !video) return;
@@ -129,8 +146,8 @@ export default function CameraMode({
       ctx.clearRect(0, 0, w, h);
       if (!lm) return;
       ctx.lineWidth = 3;
-      ctx.strokeStyle = "rgba(255,176,32,0.9)";
-      ctx.fillStyle = "rgba(61,220,151,0.95)";
+      ctx.strokeStyle = good ? "rgba(255,186,0,0.9)" : "rgba(255,255,255,0.35)";
+      ctx.fillStyle = good ? "rgba(255,137,129,0.95)" : "rgba(255,255,255,0.5)";
       for (const [a, b] of CONNECTIONS) {
         const pa = lm[a];
         const pb = lm[b];
@@ -145,6 +162,27 @@ export default function CameraMode({
         ctx.beginPath();
         ctx.arc((1 - p.x) * w, p.y * h, 3.2, 0, Math.PI * 2);
         ctx.fill();
+      }
+    }
+
+    /** Average brightness of the video, so "too dark" is a measurement. */
+    function measureLight(video: HTMLVideoElement) {
+      const c = document.createElement("canvas");
+      c.width = 32;
+      c.height = 24;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return;
+      try {
+        ctx.drawImage(video, 0, 0, 32, 24);
+        const data = ctx.getImageData(0, 0, 32, 24).data;
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        }
+        const avg = sum / (data.length / 4);
+        setLight(avg < 42 ? "dark" : "ok");
+      } catch {
+        /* a tainted canvas would throw; leave the last reading */
       }
     }
 
@@ -164,11 +202,18 @@ export default function CameraMode({
           lm = null;
         }
 
-        draw(lm && personVisible(lm) ? lm : null);
+        const seen = lm ? framing(lm) : { body: "none" as Body, confidence: 0 };
+        const visible = lm !== null && personVisible(lm);
+        draw(visible ? lm : null, seen.body === "full" || !legs);
 
-        if (lm && personVisible(lm)) {
+        if (now - lightAtRef.current > 700 && video.videoWidth > 0) {
+          lightAtRef.current = now;
+          measureLight(video);
+        }
+
+        if (visible && lm) {
           lastSeenRef.current = now;
-          setPersonSeen(true);
+          if (seen.body !== body) setBody(seen.body);
           const { issues, confidence, inRep, kneeAngle } = checkFrame(lm, pattern);
           if (confidence > 0.55) {
             const before = counterRef.current.count;
@@ -188,7 +233,7 @@ export default function CameraMode({
             }
           }
         }
-        if (now - lastSeenRef.current > 2500) setPersonSeen(false);
+        if (now - lastSeenRef.current > 2500 && body !== "none") setBody("none");
         rafRef.current = requestAnimationFrame(tick);
       };
 
@@ -217,42 +262,69 @@ export default function CameraMode({
       <div className="camera-fallback">
         <strong>Camera form check is off.</strong>
         <span className="camera-reason">{failure}</span>
-        <span className="camera-hint-line">The voice coach keeps working without it.</span>
-        <button
-          type="button"
-          className="btn btn-ghost btn-small"
-          onClick={() => {
-            setFailure(null);
-            setStatus("loading");
-            setStage("Starting the camera…");
-            setAttempt((n) => n + 1);
-          }}
-        >
-          Try the camera again
-        </button>
+        <span className="camera-hint-line">
+          Nothing is being counted from the camera. The voice coach is still listening.
+        </span>
+        <div className="camera-fallback-actions">
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            onClick={() => {
+              setFailure(null);
+              setStatus("loading");
+              setStage("Starting the camera…");
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
+          <button type="button" className="btn btn-quiet btn-small" onClick={onVoiceOnly}>
+            Voice only
+          </button>
+        </div>
       </div>
     );
   }
+
+  const fullBody = body === "full";
+  const wantsBody = legs && !fullBody;
+  const counting = status === "running" && body !== "none" && light !== "dark" && !wantsBody;
+
+  const guidance =
+    status !== "running"
+      ? stage
+      : light === "dark"
+        ? "Too dark to see you. Move into better light."
+        : body === "none"
+          ? "Step into frame. I cannot see you yet."
+          : wantsBody
+            ? "Step back until your feet are in frame."
+            : cue ?? "Watching your form.";
 
   return (
     <div className="camera">
       <div className="camera-frame">
         <video ref={videoRef} playsInline muted className="camera-video" />
         <canvas ref={canvasRef} width={320} height={240} className="camera-canvas" />
-        <div className="camera-badge">
-          {status === "loading" ? "Starting camera…" : `${reps} / ${targetReps} reps`}
+        <div className={`camera-badge${counting ? " counting" : ""}`}>
+          {status === "loading" ? "Starting camera…" : counting ? `${reps} / ${targetReps} reps` : "Not counting"}
         </div>
         {status === "loading" && <div className="camera-loading">{stage}</div>}
+        {status === "running" && !counting && <div className="camera-hold">Paused</div>}
       </div>
-      <div className="camera-foot">
-        <span className="camera-hint">
-          {cue ??
-            (status !== "running"
-              ? "Starting camera…"
-              : personSeen
-                ? "Form looks fine."
-                : "Stand in frame, whole body visible.")}
+
+      <div className="camera-checks">
+        <span className={`camera-check${body !== "none" ? " ok" : ""}`}>
+          {body === "none" ? "No one in frame" : fullBody ? "Whole body" : "Upper body only"}
         </span>
+        <span className={`camera-check${light === "ok" ? " ok" : light === "dark" ? " bad" : ""}`}>
+          {light === "dark" ? "Too dark" : light === "ok" ? "Light OK" : "Checking light"}
+        </span>
+        <span className="camera-check">Prop the phone up</span>
+      </div>
+
+      <div className="camera-foot">
+        <span className="camera-hint">{guidance}</span>
       </div>
     </div>
   );

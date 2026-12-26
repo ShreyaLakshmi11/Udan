@@ -8,9 +8,6 @@ import { loadHistory } from "@/lib/storage";
 import { localDay, statsFrom } from "@/lib/gamify";
 import ShareButton from "./ShareButton";
 import StreakFlame from "./StreakFlame";
-import CountUp from "./CountUp";
-import Kinetic from "./Kinetic";
-import Reveal from "./Reveal";
 
 /**
  * The history screen. Server history first; if there is no database on this
@@ -138,7 +135,7 @@ export default function HistoryScreen({ onBack }: { onBack: () => void }) {
 
   return (
     <div>
-      <h1 className="screen-title"><Kinetic text="Your history" /></h1>
+      <h1 className="screen-title">Your history</h1>
       <p className="screen-sub">
         {remote
           ? "Every finished session is saved on the server, tied to this device. No login, nothing to remember."
@@ -149,7 +146,7 @@ export default function HistoryScreen({ onBack }: { onBack: () => void }) {
         <div className="score-card">
           <div className="score-card-row">
             <div>
-              <div className="score-num"><CountUp to={stats.points} /></div>
+              <div className="score-num">{stats.points}</div>
               <div className="score-cap">POINTS</div>
             </div>
             <div>
@@ -241,7 +238,6 @@ export default function HistoryScreen({ onBack }: { onBack: () => void }) {
       )}
 
       {rows.map((row, i) => (
-        <Reveal key={`r-${row.id || "local"}-${i}`} delay={Math.min(240, i * 60)}>
         <div
           key={`${row.id || "local"}-${i}`}
           className="card"
@@ -297,7 +293,6 @@ export default function HistoryScreen({ onBack }: { onBack: () => void }) {
             </div>
           )}
         </div>
-        </Reveal>
       ))}
 
       <div className="spacer" style={{ minHeight: 18 }} />

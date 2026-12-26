@@ -48,11 +48,16 @@ export default function MicButton({
     <div className="mic-shell" style={{ "--pct": `${pct}%` } as CSSProperties}>
       <div className="mic-ring" aria-hidden="true" />
       {state === "listening" && (
-        <>
-          <span className="pulse-ring" aria-hidden="true" />
-          <span className="pulse-ring" aria-hidden="true" />
-          <span className="pulse-ring" aria-hidden="true" />
-        </>
+        <span
+          className="level-ring"
+          aria-hidden="true"
+          style={
+            {
+              transform: `scale(${(1 + Math.min(0.55, level * 0.6)).toFixed(3)})`,
+              opacity: 0.2 + Math.min(0.7, level * 1.1),
+            } as CSSProperties
+          }
+        />
       )}
       <button
         type="button"

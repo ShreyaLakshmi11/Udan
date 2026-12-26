@@ -11,11 +11,15 @@
  *  - Levels are fixed thresholds, so the next one is always a real number.
  */
 
+import { POINTS_MULT, type Difficulty } from "./difficulty";
+
 export interface GameInput {
   /** YYYY-MM-DD, local time. */
   date: string;
   sets: number;
   reps: number;
+  /** The level it was trained at, so harder sessions are worth more. */
+  difficulty?: Difficulty;
 }
 
 export interface GameStats {
@@ -50,8 +54,13 @@ const LEVELS: { at: number; name: string }[] = [
   { at: 2000, name: "Udan" },
 ];
 
-export function pointsForSession(sets: number): number {
-  return POINTS_PER_SESSION + POINTS_PER_SET * Math.max(0, Math.round(sets));
+export function pointsForSession(sets: number, difficulty: Difficulty = "beginner"): number {
+  const done = Math.max(0, Math.round(sets));
+  // Nothing logged, nothing scored: finishing a session with no sets in it is
+  // not a workout, and the reward screen must not pretend it was.
+  if (done === 0) return 0;
+  const base = POINTS_PER_SESSION + POINTS_PER_SET * done;
+  return Math.round(base * (POINTS_MULT[difficulty] ?? 1));
 }
 
 export function localDay(value: string | Date): string {
@@ -106,7 +115,7 @@ export function statsFrom(inputs: GameInput[], today = localDay(new Date())): Ga
   const reps = inputs.reduce((n, s) => n + Math.max(0, s.reps), 0);
   const { current: streak, best: bestStreak } = streakFrom(inputs.map((s) => s.date), today);
 
-  const base = inputs.reduce((n, s) => n + pointsForSession(s.sets), 0);
+  const base = inputs.reduce((n, s) => n + pointsForSession(s.sets, s.difficulty ?? "beginner"), 0);
   const bonus = streak >= 2 ? STREAK_BONUS * streak : 0;
   const points = base + bonus;
 

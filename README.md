@@ -406,3 +406,36 @@ level, then the summary; tap the card to skip the count).
 
 With Postgres configured the numbers come from the server history (last 20 sessions). Without it they come
 from the browser copy (last 10 sessions), so the fallback still shows points.
+
+---
+
+## What is in this build (round 6)
+
+**Profile, no login.** First open asks for a name and nothing else. It is stored in this browser
+(`udan.name.v1`), shows in the header, greets her out loud on the next open ("Hello Shreya"), and
+signs the reward screen. No password, no email, no account.
+
+**One mode per session.** After the plan, a picker asks: **Voice only** or **Camera**. The session runs
+in that mode; they never run together. Camera mode states what it needs (propped-up phone, whole body
+in frame, decent light) and shows live checks for all three. If the camera cannot see her, it stops
+counting and says which check failed, and the voice keeps working.
+
+**Training level.** Beginner / Intermediate / Advanced on the setup screen, remembered per profile
+(`udan.difficulty.v1`). It changes the plan for real: sets, reps, rest and the kind of lift are scaled
+in `lib/difficulty.ts`, the coach's wording changes with it, and a harder session earns more points
+(beginner ×1, intermediate ×1.15, advanced ×1.3) on the same level thresholds.
+
+**Day and night.** A toggle in the header. Light mode has its own palette (cream ground, near-black
+ink, darker coral and amber that pass contrast on light), not an inverted dark theme. The system
+preference decides on the first visit, then her choice wins (`udan.theme.v1`).
+
+**Language, end to end.** With Auto selected the clip is sent with `language_code=unknown`; Sarvam's
+top detected language is adopted regardless of confidence (short clips used to be quietly answered in
+Tamil); the coach is asked for that language; and the reply is checked to actually be in it before it
+is spoken. If the model returns the wrong language, the written line for that language is used
+instead, so the text and the voice can never disagree. The session shows what was heard and what
+language it answered in.
+
+**The microphone is visible.** A live level meter shows what the mic is hearing, and a clip now ends
+on silence the way it should: the fix for "I said ready and it did not hear me" was that an automatic
+capture never finished, so every clip was thrown away as "no speech" after 18 seconds.

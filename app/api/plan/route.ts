@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/apiError";
 import { buildPlan } from "@/lib/coach";
 import type { HistoryEntry } from "@/lib/types";
+import { DEFAULT_DIFFICULTY, isDifficulty } from "@/lib/difficulty";
 import { DEFAULT_LANG, isLang } from "@/lib/lang";
 import { clientIp, takeCall } from "@/lib/limits";
 
@@ -24,12 +25,19 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = (await req.json()) as { goal?: string; history?: HistoryEntry[]; lang?: string };
+    const body = (await req.json()) as {
+      goal?: string;
+      history?: HistoryEntry[];
+      lang?: string;
+      difficulty?: string;
+    };
     const lang = isLang(body.lang) ? body.lang : DEFAULT_LANG;
+    const difficulty = isDifficulty(body.difficulty) ? body.difficulty : DEFAULT_DIFFICULTY;
     const plan = await buildPlan(
       String(body.goal || ""),
       Array.isArray(body.history) ? body.history : [],
       lang,
+      difficulty,
     );
     return NextResponse.json({ plan });
   } catch (err) {

@@ -4,23 +4,22 @@ import { useState } from "react";
 import { getExercise, nameEn } from "@/lib/exercises";
 import type { SessionState } from "@/lib/types";
 import type { GameStats } from "@/lib/gamify";
-import CountUp from "./CountUp";
 import ShareButton from "./ShareButton";
-import Confetti from "./Confetti";
-import Mascot from "./Mascot";
 import { levelFor } from "@/lib/gamify";
-import Kinetic from "./Kinetic";
+import { difficultyOption } from "@/lib/difficulty";
 
 export default function DoneScreen({
   state,
   earned,
   stats,
+  name,
   onNew,
   onHistory,
 }: {
   state: SessionState;
   earned: number;
   stats: GameStats;
+  name: string;
   onNew: () => void;
   onHistory: () => void;
 }) {
@@ -36,21 +35,22 @@ export default function DoneScreen({
   const best = new Map<number, number>();
   for (const l of state.log) best.set(l.block, Math.max(best.get(l.block) || 0, l.reps));
 
+  const nothingLogged = totalSets === 0;
+
   return (
     <div>
-      <Confetti />
       {levelBeat && (
         <div className="levelup" onClick={() => setLevelBeat(false)} role="button" tabIndex={0}>
-          <Mascot state="celebrate" size={96} />
           <div className="levelup-kicker">LEVEL UP</div>
           <div className="levelup-num">{stats.level}</div>
           <div className="levelup-name">{stats.levelName}</div>
           <div className="levelup-hint">Tap to continue</div>
         </div>
       )}
-      <h1 className="screen-title"><Kinetic text="Session done" /></h1>
+      <h1 className="screen-title">Session done</h1>
       <p className="screen-sub">
-        Good work. Saved to your history. Next session starts a little harder than this one.
+        {name ? `${name}, that` : "That"} is in your history. Next session starts a little harder than this
+        one.
       </p>
 
       <div className="stats">
@@ -81,6 +81,14 @@ export default function DoneScreen({
         })}
       </div>
 
+      {nothingLogged ? (
+        <div className="reward quiet">
+          <div className="reward-total">
+            No sets were logged this time, so nothing was scored and nothing was added to your
+            streak. The session is still saved.
+          </div>
+        </div>
+      ) : (
       <div
         className="reward"
         onClick={() => setSkip(true)}
@@ -94,7 +102,7 @@ export default function DoneScreen({
         <div className="reward-top">
           <div className="reward-points">
             <span className="reward-plus">+</span>
-            <CountUp to={earned} skip={skip} />
+            {earned}
             <span className="reward-unit">points</span>
           </div>
           <div className={`reward-streak${stats.streak > 1 ? " hot" : ""}`}>
@@ -125,10 +133,13 @@ export default function DoneScreen({
         </div>
 
         <div className="reward-total">
+          {name ? `${name}, ` : ""}
           {stats.points} points in total · {stats.sessions} {stats.sessions === 1 ? "session" : "sessions"} logged
+          {state.difficulty ? ` · ${difficultyOption(state.difficulty).label.toLowerCase()}` : ""}
         </div>
       </div>
 
+      )}
       <div className="spacer" style={{ minHeight: 18 }} />
 
       <button type="button" className="btn btn-primary" onClick={onNew}>

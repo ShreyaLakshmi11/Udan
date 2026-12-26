@@ -1,7 +1,9 @@
 import { nameEn, nameIn, alternativesFor, catalogForPrompt, getExercise } from "./exercises";
+import { difficultyOption, scalePlan, type Difficulty } from "./difficulty";
 import { isLang, type Lang, type SpokenLang } from "./lang";
 import { line, patternCue } from "./lines";
 import { chatJson, hasSarvamKey, MODELS, SarvamError, type ChatMessage } from "./sarvam";
+import { parseVoice, type VoiceCommand } from "./voiceParse";
 import type {
   CoachResponse,
   CoachTurn,
@@ -16,7 +18,7 @@ import type {
  * 1. BUILDING THE SESSION PLAN
  * ========================================================================== */
 
-function planSystem(lang: Lang): string {
+function planSystem(lang: Lang, difficulty: Difficulty): string {
   return `You are Udan, a gym coach working in India. You build ONE training session for a real person who will do it right now, in a gym or at home.
 
 RULES
@@ -27,6 +29,7 @@ RULES
 - load_en: a 2-4 word English hint about the weight, or "" when it is bodyweight.
 - If LAST SESSION is given, make today slightly harder than it: one more set, or 2 more reps, or a heavier hint. Say that in focus_en.
 - Respect the equipment and the time limit the user mentions in the goal.
+- LEVEL (${difficulty}): ${difficultyOption(difficulty).guidance}
 
 TWO LANGUAGES
 - title_en and focus_en: plain English, for the screen.
@@ -159,9 +162,14 @@ export function fallbackPlan(goal: string, lang: Lang): SessionPlan {
   };
 }
 
-export async function buildPlan(goal: string, history: HistoryEntry[], lang: Lang): Promise<SessionPlan> {
+export async function buildPlan(
+  goal: string,
+  history: HistoryEntry[],
+  lang: Lang,
+  difficulty: Difficulty = "beginner",
+): Promise<SessionPlan> {
   const cleanGoal = goal.trim().slice(0, 500) || "Full body workout, 30 minutes";
-  if (!hasSarvamKey()) return fallbackPlan(cleanGoal, lang);
+  if (!hasSarvamKey()) return fitLevel(fallbackPlan(cleanGoal, lang), difficulty);
 
   const last = history[history.length - 1];
   const lastSession = last
@@ -171,10 +179,10 @@ export async function buildPlan(goal: string, history: HistoryEntry[], lang: Lan
     : "none (first session)";
 
   const messages: ChatMessage[] = [
-    { role: "system", content: planSystem(lang) },
+    { role: "system", content: planSystem(lang, difficulty) },
     {
       role: "user",
-      content: `SESSION LANGUAGE: ${lang}\nUSER GOAL: ${cleanGoal}\nLAST SESSION: ${lastSession}\nTODAY: ${new Date().toDateString()}`,
+      content: `SESSION LANGUAGE: ${lang}\nLEVEL: ${difficulty}\nUSER GOAL: ${cleanGoal}\nLAST SESSION: ${lastSession}\nTODAY: ${new Date().toDateString()}`,
     },
   ];
 
@@ -186,10 +194,140 @@ export async function buildPlan(goal: string, history: HistoryEntry[], lang: Lan
       reasoningEffort: null,
       timeoutMs: 45_000,
     });
-    return normalizePlan(raw, lang) ?? fallbackPlan(cleanGoal, lang);
+    const plan = normalizePlan(raw, lang);
+    return fitLevel(plan ?? fallbackPlan(cleanGoal, lang), difficulty);
   } catch (err) {
     console.error("buildPlan failed:", err instanceof Error ? err.message : err);
-    return fallbackPlan(cleanGoal, lang);
+    return fitLevel(fallbackPlan(cleanGoal, lang), difficulty);
+  }
+}
+
+/** Every plan, from the model or from the catalog, ends up shaped for the level. */
+function fitLevel(plan: SessionPlan, difficulty: Difficulty): SessionPlan {
+  return { ...plan, blocks: scalePlan(plan.blocks, difficulty) };
+}
+
+
+/* ============================================================================
+ * 2b. VOICE COMMANDS - deterministic, no model
+ *
+ * "sixty five for eight" has to become 65 kg x 8 every time, in the middle of a
+ * set. The model is only asked when the grammar below finds nothing.
+ * ========================================================================== */
+
+function lastLog(state: SessionState) {
+  return state.log.length ? state.log[state.log.length - 1] : null;
+}
+
+/** What she lifted last time for this exercise, from this session first. */
+function lastWeightFor(state: SessionState, blockIndex: number): number | null {
+  for (let i = state.log.length - 1; i >= 0; i -= 1) {
+    const l = state.log[i];
+    if (l.block === blockIndex && typeof l.weightKg === "number") return l.weightKg;
+  }
+  return null;
+}
+
+function setsLeftHere(state: SessionState): number {
+  const block = state.plan.blocks[state.block];
+  if (!block) return 0;
+  return Math.max(0, block.sets - state.set + 1);
+}
+
+export interface ScriptContext {
+  timerLeft: number;
+  restLeft: number;
+}
+
+/** Turn a parsed command into a coach turn, or null if it is not a command. */
+function scriptedTurn(
+  cmd: VoiceCommand,
+  state: SessionState,
+  lang: Lang,
+  said: string,
+  ctx: ScriptContext,
+): { turn: CoachTurn; ask: CoachResponse["ask"] } | null {
+  const block = state.plan.blocks[state.block];
+  if (!block) return null;
+  const ex = getExercise(block.exerciseId);
+  const exName = ex ? nameIn(ex, lang) : "";
+  const exEn = ex ? nameEn(ex) : "";
+  const last = lastLog(state);
+  const targetReps = Number(block.reps.match(/\d+/)?.[0] ?? 10);
+
+  const make = (intent: Intent, l: { en: string; ta: string }, extra: Partial<CoachTurn> = {}) => ({
+    turn: {
+      intent,
+      reps: null,
+      swap_to: null,
+      note_en: null,
+      reply_en: l.en,
+      reply_spoken: l.ta,
+      source: "fallback" as const,
+      ...extra,
+    },
+    ask: null as CoachResponse["ask"],
+  });
+
+  switch (cmd.kind) {
+    case "log": {
+      const reps = cmd.reps ?? parseRepsFromText(said) ?? targetReps;
+      const weight = cmd.weightKg;
+      const l =
+        weight !== null
+          ? line(lang, "loggedWeight", { weight, reps })
+          : line(lang, "loggedReps", { reps });
+      return make("log_set", l, { reps, weightKg: weight });
+    }
+    case "same": {
+      const weight = last?.weightKg ?? lastWeightFor(state, state.block) ?? null;
+      const reps = last?.reps ?? targetReps;
+      const l =
+        weight !== null
+          ? line(lang, "sameAgain", { weight, reps })
+          : line(lang, "loggedReps", { reps });
+      return make("log_set", l, { reps, weightKg: weight });
+    }
+    case "adjust": {
+      const base = last?.weightKg ?? lastWeightFor(state, state.block) ?? 0;
+      const weight = Math.max(0, Math.round(base + cmd.delta));
+      const reps = last?.reps ?? targetReps;
+      return make("log_set", line(lang, "adjusted", { weight, reps }), { reps, weightKg: weight });
+    }
+    case "nav": {
+      if (cmd.action === "next") return make("next_exercise", line(lang, "nextExercise", { ex: exName }, { ex: exEn }));
+      if (cmd.action === "skip") return make("skip", line(lang, "skip", { ex: exName }, { ex: exEn }));
+      if (cmd.action === "finish") return make("finish", line(lang, "finish"));
+      if (cmd.action === "repeat") return make("repeat", line(lang, "repeat", { ex: exName, reps: block.reps }, { ex: exEn, reps: block.reps }));
+      if (cmd.action === "start") return make("resume", line(lang, "resumed"));
+      if (cmd.action === "back") return make("back", line(lang, "backOne", { ex: exName, set: state.set }, { ex: exEn, set: state.set }));
+      return make("restart", line(lang, "restarted", { ex: exName }, { ex: exEn }));
+    }
+    case "ask": {
+      if (cmd.what === "sets") return make("ask", line(lang, "setsLeft", { sets: setsLeftHere(state) }));
+      if (cmd.what === "time") {
+        const secs = ctx.restLeft > 0 ? ctx.restLeft : ctx.timerLeft;
+        const text = secs > 0 ? `${Math.floor(secs / 60) ? `${Math.floor(secs / 60)} min ` : ""}${secs % 60}s` : "0s";
+        return make("ask", line(lang, "timeLeft", { time: text }));
+      }
+      if (cmd.what === "weight") {
+        const w = lastWeightFor(state, state.block);
+        return w !== null
+          ? make("ask", line(lang, "askWeight", { weight: w }))
+          : make("ask", line(lang, "repeat", { ex: exName, reps: block.reps }, { ex: exEn, reps: block.reps }));
+      }
+      return make("ask", line(lang, "repeat", { ex: exName, reps: block.reps }, { ex: exEn, reps: block.reps }));
+    }
+    case "fix": {
+      if (cmd.weightKg !== null && last) {
+        // "no, sixty five": correct the weight on the set just logged
+        const l = line(lang, "adjusted", { weight: cmd.weightKg, reps: last.reps });
+        return make("undo", l, { weightKg: cmd.weightKg });
+      }
+      return make("undo", line(lang, "undone", { set: Math.max(1, state.set), sets: block.sets }));
+    }
+    default:
+      return null;
   }
 }
 
@@ -197,8 +335,10 @@ export async function buildPlan(goal: string, history: HistoryEntry[], lang: Lan
  * 2. THE LIVE COACHING TURN
  * ========================================================================== */
 
-function coachSystem(lang: Lang): string {
+function coachSystem(lang: Lang, difficulty: Difficulty): string {
   return `You are Udan, a gym coach. The user is mid-workout, hands on a bar, listening to you through a speaker. You cannot see her.
+
+HER LEVEL: ${difficulty}. ${difficultyOption(difficulty).coach}
 
 LANGUAGE
 - reply_spoken must be in ${lang}, written in that language's own script, because a ${lang} voice model reads it aloud. Under 140 characters.
@@ -238,6 +378,10 @@ interface RawTurn {
 }
 
 const INTENTS: Intent[] = [
+  "undo",
+  "back",
+  "restart",
+  "ask",
   "log_set",
   "skip",
   "explain",
@@ -250,6 +394,34 @@ const INTENTS: Intent[] = [
   "resume",
   "next_exercise",
 ];
+
+/** The script each spoken language must actually appear in. */
+const SCRIPT_FOR: Record<SpokenLang, RegExp> = {
+  ta: /[\u0b80-\u0bff]/,
+  hi: /[\u0900-\u097f]/,
+  te: /[\u0c00-\u0c7f]/,
+  kn: /[\u0c80-\u0cff]/,
+  ml: /[\u0d00-\u0d7f]/,
+};
+
+const ANY_INDIC = /[\u0900-\u0d7f]/;
+
+/**
+ * Is this reply actually written in the language we are about to speak it in?
+ *
+ * The model is told to write reply_spoken in the session language, and it
+ * usually does. When it does not - a Tamil sentence for an English session, an
+ * English sentence for a Tamil one - the voice would read one language's words
+ * with another language's mouth. That is the bug where she speaks English and
+ * hears Tamil, so the text is checked, not assumed.
+ */
+export function spokenMatchesLang(text: string, lang: Lang): boolean {
+  const clean = (text || "").trim();
+  if (!clean) return false;
+  if (lang === "en") return /[a-z]/i.test(clean) && !ANY_INDIC.test(clean);
+  const re = SCRIPT_FOR[lang as SpokenLang];
+  return re ? re.test(clean) : true;
+}
 
 function fallbackLineFor(intent: Intent, lang: Lang, exName: string, reps: string) {
   switch (intent) {
@@ -281,7 +453,10 @@ function normalizeTurn(raw: RawTurn, lang: Lang, exName: string, reps: string): 
 
   const spoken = (raw.reply_spoken || "").trim();
   const english = (raw.reply_en || "").trim();
-  const safe = spoken && english ? { en: english, ta: spoken } : fallbackLineFor(intent, lang, exName, reps);
+  // The spoken text has to be in the language the voice will use, or the line
+  // comes from the written table instead of from the model.
+  const usable = Boolean(spoken) && Boolean(english) && spokenMatchesLang(spoken, lang);
+  const safe = usable ? { en: english, ta: spoken } : fallbackLineFor(intent, lang, exName, reps);
 
   return {
     reply_en: safe.en.slice(0, 300),
@@ -299,6 +474,9 @@ export interface CoachInput {
   said: string;
   history: { said: string; reply: string }[];
   lang: Lang;
+  /** What the screen's clocks say, so "how long left" can be answered exactly. */
+  timerLeft?: number;
+  restLeft?: number;
 }
 
 function currentBlock(state: SessionState) {
@@ -350,7 +528,7 @@ export async function coachTurn(input: CoachInput): Promise<CoachResponse> {
       note_en: null,
       source: "fallback",
     };
-    return { turn, state, restSec: 0, next: null, timer: null, current: null };
+    return { turn, lang_used: lang, state, restSec: 0, next: null, timer: null, current: null };
   }
 
   const ex = getExercise(block.exerciseId)!;
@@ -358,8 +536,18 @@ export async function coachTurn(input: CoachInput): Promise<CoachResponse> {
   const candidates = swapCandidates(state);
 
   let turn: CoachTurn;
+  let ask: CoachResponse["ask"] = null;
 
-  if (!hasSarvamKey()) {
+  const cmd = parseVoice(said);
+  const scripted = scriptedTurn(cmd, state, lang, said, {
+    timerLeft: input.timerLeft ?? 0,
+    restLeft: input.restLeft ?? 0,
+  });
+
+  if (scripted) {
+    turn = scripted.turn;
+    ask = scripted.ask;
+  } else if (!hasSarvamKey()) {
     turn = fallbackTurn(state, said, lang);
   } else {
     const stateBlock = `CURRENT
@@ -372,7 +560,10 @@ ${sessionLine(state)}
 SWAP CANDIDATES (id | joints)
 ${candidates.map((c) => `${c.id} | ${c.joints.join(",")}`).join("\n")}`;
 
-    const messages: ChatMessage[] = [{ role: "system", content: `${coachSystem(lang)}\n\n${stateBlock}` }];
+    const level = state.difficulty ?? "beginner";
+    const messages: ChatMessage[] = [
+      { role: "system", content: `${coachSystem(lang, level)}\n\n${stateBlock}` },
+    ];
     for (const h of input.history.slice(-6)) {
       if (h.said) messages.push({ role: "user", content: h.said });
       if (h.reply) messages.push({ role: "assistant", content: h.reply });
@@ -411,7 +602,16 @@ ${candidates.map((c) => `${c.id} | ${c.joints.join(",")}`).join("\n")}`;
   const timer: CoachResponse["timer"] =
     turn.intent === "pause" ? "pause" : turn.intent === "resume" ? "resume" : null;
 
-  return { turn, state: nextState, restSec, next, timer, current: currentInfo(nextState, lang) };
+  return {
+    turn,
+    ask,
+    lang_used: lang,
+    state: nextState,
+    restSec,
+    next,
+    timer,
+    current: currentInfo(nextState, lang),
+  };
 }
 
 /* ============================================================================
@@ -443,7 +643,15 @@ export function quickAction(state: SessionState, action: "skip" | "finish", lang
   };
 
   const { state: nextState, restSec, next } = applyTurn(state, turn, "", lang);
-  return { turn, state: nextState, restSec, next, timer: null, current: currentInfo(nextState, lang) };
+  return {
+    turn,
+    lang_used: lang,
+    state: nextState,
+    restSec,
+    next,
+    timer: null,
+    current: currentInfo(nextState, lang),
+  };
 }
 
 export function applyTurn(
@@ -490,7 +698,8 @@ export function applyTurn(
   switch (turn.intent) {
     case "log_set": {
       const reps = turn.reps ?? parseRepsFromText(said) ?? 0;
-      s.log.push({ block: s.block, set: s.set, reps, at: new Date().toISOString() });
+      const weightKg = turn.weightKg ?? null;
+      s.log.push({ block: s.block, set: s.set, reps, weightKg, at: new Date().toISOString() });
       advance();
       break;
     }
@@ -513,11 +722,43 @@ export function applyTurn(
       }
       break;
     }
+    case "undo": {
+      // A weight correction carries the new number and only rewrites the entry.
+      if (typeof turn.weightKg === "number" && s.log.length) {
+        s.log[s.log.length - 1].weightKg = turn.weightKg;
+        break;
+      }
+      // Take the last set back: the log entry goes, and the set she was on is
+      // the set she is on again.
+      if (s.log.length) {
+        s.log.pop();
+        if (s.set > 1) s.set -= 1;
+        else if (s.block > 0) {
+          s.block -= 1;
+          s.set = blocks[s.block]?.sets ?? 1;
+        }
+        s.phase = "ready";
+      }
+      break;
+    }
+    case "back": {
+      if (s.set > 1) s.set -= 1;
+      else if (s.block > 0) {
+        s.block -= 1;
+        s.set = blocks[s.block]?.sets ?? 1;
+      }
+      s.phase = "ready";
+      break;
+    }
+    case "restart":
+      s.set = 1;
+      s.phase = "ready";
+      break;
     case "finish":
       s.phase = "done";
       break;
     default:
-      break; // explain, chat, repeat, pause, resume: nothing moves
+      break; // explain, chat, repeat, pause, resume, ask: nothing moves
   }
 
   if (s.phase === "done") {

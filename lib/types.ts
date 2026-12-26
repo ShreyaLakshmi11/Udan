@@ -1,4 +1,5 @@
-import type { SpokenLang } from "./lang";
+import type { Difficulty } from "./difficulty";
+import type { Lang, SpokenLang } from "./lang";
 import type { Line } from "./lines";
 
 export type MuscleGroup = "legs" | "push" | "pull" | "core" | "full";
@@ -53,6 +54,11 @@ export interface SetLog {
   block: number;
   set: number;
   reps: number;
+  /** Load for the set, when it was said or typed. Null for bodyweight. */
+  weightKg?: number | null;
+  /** How hard it felt, 1-10. Optional. */
+  rpe?: number | null;
+  kind?: "normal" | "warmup" | "drop" | "failure";
   at: string;
 }
 
@@ -60,6 +66,8 @@ export type Phase = "ready" | "rest" | "done";
 
 export interface SessionState {
   plan: SessionPlan;
+  /** What she trains at: scales the plan, the coach's tone and the points. */
+  difficulty: Difficulty;
   block: number;
   set: number;
   phase: Phase;
@@ -79,9 +87,15 @@ export type Intent =
   | "repeat"
   | "pause"
   | "resume"
-  | "next_exercise";
+  | "next_exercise"
+  | "undo"
+  | "back"
+  | "restart"
+  | "ask";
 
 export interface CoachTurn {
+  /** Load she said or typed with the set, in kilos. */
+  weightKg?: number | null;
   reply_en: string;
   /** The spoken version, in the session language. */
   reply_spoken: string;
@@ -94,6 +108,10 @@ export interface CoachTurn {
 
 export interface CoachResponse {
   turn: CoachTurn;
+  /** Set when the answer is a question the screen should answer with live numbers. */
+  ask?: "sets" | "time" | "weight" | "now" | null;
+  /** The language reply_spoken is actually written in, and the voice to read it with. */
+  lang_used: Lang;
   state: SessionState;
   restSec: number;
   /** The line to say when the rest ends. */
@@ -114,6 +132,7 @@ export interface CoachResponse {
 
 export interface HistoryEntry {
   date: string;
+  difficulty?: Difficulty;
   title_en: string;
   title_spoken: string;
   exercises: { id: string; name_en: string; reps: number }[];

@@ -31,6 +31,8 @@ export async function POST(req: Request) {
       history?: { said: string; reply: string }[];
       action?: "skip" | "finish";
       lang?: string;
+      timerLeft?: number;
+      restLeft?: number;
     };
 
     const state = body.state;
@@ -49,6 +51,8 @@ export async function POST(req: Request) {
       said: String(body.said || "").slice(0, 600),
       history: Array.isArray(body.history) ? body.history.slice(-6) : [],
       lang,
+      timerLeft: Number(body.timerLeft) || 0,
+      restLeft: Number(body.restLeft) || 0,
     });
 
     return NextResponse.json(result);

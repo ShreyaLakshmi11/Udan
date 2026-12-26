@@ -31,7 +31,18 @@ export type LineKey =
   | "resumed"
   | "nextExercise"
   | "timeUp"
-  | "startSet";
+  | "startSet"
+  | "greeting"
+  | "loggedWeight"
+  | "loggedReps"
+  | "undone"
+  | "backOne"
+  | "restarted"
+  | "setsLeft"
+  | "timeLeft"
+  | "askWeight"
+  | "sameAgain"
+  | "adjusted";
 
 const EN: Record<LineKey, string> = {
   intro: '{title}. First up: {ex}. {sets} sets of {reps}. Say "ready" when you are set.',
@@ -50,6 +61,17 @@ const EN: Record<LineKey, string> = {
   nextExercise: "Moving on to the next exercise.",
   timeUp: "Time's up. Tell me your reps.",
   startSet: "Timer started. Go.",
+  greeting: "Hello {name}. Good to see you. Ready to train?",
+  loggedWeight: "{weight} kilos, {reps} reps. Logged.",
+  loggedReps: "{reps} reps. Logged.",
+  undone: "Taken back. {set} of {sets} again.",
+  backOne: "Back to {ex}, set {set}.",
+  restarted: "Restarting {ex}. Set one.",
+  setsLeft: "{sets} sets left here.",
+  timeLeft: "{time} left.",
+  askWeight: "Last set was {weight} kilos.",
+  sameAgain: "Same again. {weight} kilos, {reps} reps.",
+  adjusted: "{weight} kilos now. {reps} reps.",
 };
 
 const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
@@ -70,6 +92,17 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     nextExercise: "அடுத்த எக்ஸர்சைஸ் போகலாம்.",
     timeUp: "டைம் முடிஞ்சது. ரெப் எண்ணை சொல்லுங்க.",
     startSet: "டைமர் ஆரம்பிச்சது. போங்க.",
+    greeting: "வணக்கம் {name}. நல்லா இருக்கீங்களா? ட்ரெய்னிங் ரெடியா?",
+    loggedWeight: "{weight} கிலோ, {reps} ரெப். லாக் ஆச்சு.",
+    loggedReps: "{reps} ரெப். லாக் ஆச்சு.",
+    undone: "வாபஸ் எடுத்துட்டேன். {set} வது செட், மறுபடியும்.",
+    backOne: "{ex}, {set} வது செட். போங்க.",
+    restarted: "{ex} ரீஸ்டார்ட். முதல் செட்.",
+    setsLeft: "இங்க {sets} செட் பாக்கி.",
+    timeLeft: "{time} பாக்கி.",
+    askWeight: "கடைசி செட் {weight} கிலோ.",
+    sameAgain: "அதே தான். {weight} கிலோ, {reps} ரெப்.",
+    adjusted: "இப்போ {weight} கிலோ. {reps} ரெப்.",
   },
   hi: {
     intro: "{title}. Pehla exercise {ex}. {sets} set, {reps} rep. Ready ho?",
@@ -88,6 +121,17 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     nextExercise: "Ab agla exercise.",
     timeUp: "Time ho gaya. Rep batao.",
     startSet: "Timer chalu. Chalo.",
+    greeting: "Namaste {name}. Kaise ho? Training ready hai?",
+    loggedWeight: "{weight} kilo, {reps} rep. Log ho gaya.",
+    loggedReps: "{reps} rep. Log ho gaya.",
+    undone: "Wapas le liya. {set} set, phir se.",
+    backOne: "{ex}, {set} set. Chalo.",
+    restarted: "{ex} restart. Pehla set.",
+    setsLeft: "Yahan {sets} set baaki.",
+    timeLeft: "{time} baaki.",
+    askWeight: "Pichla set {weight} kilo tha.",
+    sameAgain: "Wahi. {weight} kilo, {reps} rep.",
+    adjusted: "Ab {weight} kilo. {reps} rep.",
   },
   te: {
     intro: "{title}. Modati exercise {ex}. {sets} set, {reps} rep. Ready aa?",
@@ -106,6 +150,17 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     nextExercise: "Ippudu taruvata exercise ki veldam.",
     timeUp: "Time aipoindi. Rep cheppandi.",
     startSet: "Timer start. Podayandi.",
+    greeting: "Namaskaram {name}. Baagunnara? Training ready aa?",
+    loggedWeight: "{weight} kilo, {reps} rep. Log ayyindi.",
+    loggedReps: "{reps} rep. Log ayyindi.",
+    undone: "Vennakki teesukunna. {set} set, malli.",
+    backOne: "{ex}, {set} set. Podayandi.",
+    restarted: "{ex} restart. Modati set.",
+    setsLeft: "Ikkada {sets} set migilayi.",
+    timeLeft: "{time} migilayi.",
+    askWeight: "Chivari set {weight} kilo.",
+    sameAgain: "Adhe. {weight} kilo, {reps} rep.",
+    adjusted: "Ippudu {weight} kilo. {reps} rep.",
   },
   kn: {
     intro: "{title}. Modala exercise {ex}. {sets} set, {reps} rep. Ready na?",
@@ -124,6 +179,17 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     nextExercise: "Iga munde exercise ge hogona.",
     timeUp: "Time mugitu. Rep heli.",
     startSet: "Timer start. Hogi.",
+    greeting: "Namaskara {name}. Chennagiddira? Training ready na?",
+    loggedWeight: "{weight} kilo, {reps} rep. Log aaytu.",
+    loggedReps: "{reps} rep. Log aaytu.",
+    undone: "Hindakke tegedu konda. {set} set, matte.",
+    backOne: "{ex}, {set} set. Hogi.",
+    restarted: "{ex} restart. Modala set.",
+    setsLeft: "Illi {sets} set ide.",
+    timeLeft: "{time} ide.",
+    askWeight: "Kade set {weight} kilo.",
+    sameAgain: "Adhe. {weight} kilo, {reps} rep.",
+    adjusted: "Iga {weight} kilo. {reps} rep.",
   },
   ml: {
     intro: "{title}. Aadya exercise {ex}. {sets} set, {reps} rep. Ready aano?",
@@ -142,6 +208,17 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     nextExercise: "Ippol adutha exercise ilekku pokam.",
     timeUp: "Time kazhinju. Rep parayuka.",
     startSet: "Timer start. Pokuka.",
+    greeting: "നമസ്കാരം {name}. സുഖമാണോ? ട്രെയിനിംഗ് റെഡിയാണോ?",
+    loggedWeight: "{weight} കിലോ, {reps} റെപ്. ലോഗ് ആയി.",
+    loggedReps: "{reps} റെപ്. ലോഗ് ആയി.",
+    undone: "തിരികെ എടുത്തു. {set} സെറ്റ്, വീണ്ടും.",
+    backOne: "{ex}, {set} സെറ്റ്. പോകാം.",
+    restarted: "{ex} റീസ്റ്റാർട്ട്. ആദ്യ സെറ്റ്.",
+    setsLeft: "ഇവിടെ {sets} സെറ്റ് ബാക്കി.",
+    timeLeft: "{time} ബാക്കി.",
+    askWeight: "കഴിഞ്ഞ സെറ്റ് {weight} കിലോ.",
+    sameAgain: "അതേ. {weight} കിലോ, {reps} റെപ്.",
+    adjusted: "ഇപ്പോൾ {weight} കിലോ. {reps} റെപ്.",
   },
 };
 

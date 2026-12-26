@@ -3,10 +3,21 @@
 /**
  * AlwaysListener - the pocket-free trainer.
  *
- * One microphone stream for the whole session, opened once when the session
- * starts. A level gate watches it continuously and only records when someone
- * is actually talking, so silence never costs a Sarvam call and she never has
- * to touch the phone.
+ * One microphone stream for the whole session, opened once from the tap that
+ * starts the session (so the permission prompt is tied to a real gesture, which
+ * is what iOS requires). A level gate watches it continuously and only records
+ * when someone is actually talking, so silence never costs a Sarvam call and she
+ * never has to touch the phone.
+ *
+ * Three things here exist because a short word like "ready" used to get missed:
+ *
+ *  - The gate is adaptive. A fixed threshold is either deaf on a quiet phone or
+ *    triggers on a fan. We track the room's noise floor and open the gate at a
+ *    multiple of it, so a soft voice still crosses.
+ *  - A clip is never shorter than MIN_CAPTURE_MS once speech has started, so the
+ *    tail of a one-word answer is not cut off by the silence timer.
+ *  - open() waits for the stream to actually produce samples before it reports
+ *    "listening", so the first capture cannot start on a dead track.
  *
  * Why one stream and one AudioContext: Android Chrome allows only a handful of
  * live AudioContexts per page, and opening a fresh mic for every turn is both
@@ -22,15 +33,33 @@ export interface Clip {
   mime: string;
   ms: number;
   hadSpeech: boolean;
+  /** The loudest level in the clip, 0..1. Shown on the meter, never sent. */
+  peak: number;
 }
 
-export type ListenState = "idle" | "listening" | "hearing" | "paused" | "error";
+export type ListenState = "idle" | "warming" | "listening" | "hearing" | "paused" | "error";
 
-const SPEECH_ON = 0.022;
-const SPEECH_OFF = 0.014;
-const SILENCE_MS = 1_100;
+/** What the on-screen meter needs to be honest. */
+export interface MeterInfo {
+  /** 0..1, already smoothed. */
+  level: number;
+  /** The gate's current opening level, 0..1. */
+  threshold: number;
+  /** True when the gate is open right now. */
+  hearing: boolean;
+  /** True when the mic is open and the context is running. */
+  live: boolean;
+  /** True when the mic is open but has produced no samples at all. */
+  silent: boolean;
+}
+
+const SILENCE_MS = 1_000;
 const MAX_MS = 18_000;
-const MIN_MS = 400;
+/** Once speech starts, keep recording at least this long: "ready" is one word. */
+const MIN_CAPTURE_MS = 850;
+/** Absolute floor for the gate, so a silent room does not trigger on noise. */
+const GATE_MIN = 0.011;
+const GATE_MAX = 0.055;
 
 const MIME_CANDIDATES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
 
@@ -43,7 +72,7 @@ function pickMime(): string | undefined {
 }
 
 export class AlwaysListener {
-  onLevel?: (level: number) => void;
+  onLevel?: (info: MeterInfo) => void;
   onState?: (state: ListenState, reason?: string) => void;
   onClip?: (clip: Clip) => void;
   onError?: (message: string) => void;
@@ -64,8 +93,15 @@ export class AlwaysListener {
   private speechStarted = false;
   private startedAt = 0;
   private lastVoiceAt = 0;
+  private peak = 0;
   private opened = false;
   private paused = false;
+  private silent = false;
+
+  /** Slow average of the room, the gate's reference. */
+  private floor = 0;
+  private level = 0;
+  private lastHeardAt = 0;
 
   static supported(): boolean {
     return (
@@ -84,7 +120,12 @@ export class AlwaysListener {
     return this.capturing;
   }
 
-  /** Opens the mic once. Safe to call again; it will not open a second stream. */
+  get gate(): number {
+    const adaptive = this.floor > 0 ? this.floor * 2.4 : GATE_MIN;
+    return Math.min(GATE_MAX, Math.max(GATE_MIN, adaptive));
+  }
+
+  /** Opens the mic once, from a user gesture. Safe to call again. */
   async open(): Promise<void> {
     if (this.opened) {
       await this.resumeIfSuspended();
@@ -96,8 +137,14 @@ export class AlwaysListener {
       return;
     }
 
+    this.onState?.("warming");
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      },
     });
     this.stream = stream;
 
@@ -126,12 +173,39 @@ export class AlwaysListener {
     document.addEventListener("visibilitychange", this.onVisibility);
 
     this.opened = true;
-    // A context that never started (no user gesture, or the phone locked while we
-    // were opening) would otherwise sit there looking like it is listening while
-    // hearing nothing. Say so instead.
     this.paused = ctx.state !== "running";
+
+    // Warm-up: wait for real samples before we claim to be listening. A track
+    // that has not started yet reads as a perfectly flat signal, which used to
+    // look identical to a working mic in a quiet room.
+    const live = await this.waitForSamples(900);
+    this.silent = !live;
+
     this.onState?.(this.paused ? "paused" : "listening", this.paused ? "needs-tap" : undefined);
     this.raf = requestAnimationFrame(this.loop);
+  }
+
+  /** Resolves true once the analyser produces anything other than silence. */
+  private waitForSamples(timeoutMs: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const started = performance.now();
+      const probe = () => {
+        const analyser = this.analyser;
+        if (!analyser || this.paused) return resolve(false);
+        const data = new Uint8Array(analyser.fftSize);
+        analyser.getByteTimeDomainData(data);
+        let min = 255;
+        let max = 0;
+        for (let i = 0; i < data.length; i += 1) {
+          if (data[i] < min) min = data[i];
+          if (data[i] > max) max = data[i];
+        }
+        if (max - min > 1) return resolve(true);
+        if (performance.now() - started > timeoutMs) return resolve(false);
+        window.setTimeout(probe, 80);
+      };
+      probe();
+    });
   }
 
   private onVisibility = (): void => {
@@ -163,7 +237,7 @@ export class AlwaysListener {
   forceCapture(): void {
     if (!this.opened || this.capturing) return;
     this.forced = true;
-    this.beginCapture();
+    this.beginCapture(false);
   }
 
   /** Manual tap while hearing: send what we have without waiting for silence. */
@@ -175,7 +249,7 @@ export class AlwaysListener {
     this.lastVoiceAt = performance.now() - SILENCE_MS - 1;
   }
 
-  private beginCapture(): void {
+  private beginCapture(hasSpeech: boolean): void {
     if (!this.stream || this.capturing) return;
     const mime = pickMime();
     let rec: MediaRecorder;
@@ -189,9 +263,10 @@ export class AlwaysListener {
 
     this.recorder = rec;
     this.chunks = [];
-    this.speechStarted = this.forced;
+    this.speechStarted = hasSpeech;
     this.startedAt = performance.now();
     this.lastVoiceAt = this.startedAt;
+    this.peak = 0;
     this.capturing = true;
 
     this.firstChunk = new Promise<void>((resolve) => {
@@ -221,6 +296,7 @@ export class AlwaysListener {
     this.capturing = false;
     const rec = this.recorder;
     const hadSpeech = this.speechStarted;
+    const peak = this.peak;
     const ms = Math.round(performance.now() - this.startedAt);
     const fallbackMime = rec?.mimeType || "audio/webm";
 
@@ -252,22 +328,34 @@ export class AlwaysListener {
     this.forced = false;
     if (this.opened && !this.paused) this.onState?.("listening");
 
-    this.onClip?.({ blob, mime: fallbackMime, ms, hadSpeech });
+    this.onClip?.({ blob, mime: fallbackMime, ms, hadSpeech, peak });
   }
 
   private loop = (): void => {
     if (!this.opened || !this.analyser) return;
+    try {
+      this.tick();
+    } catch {
+      // One bad frame must not kill the loop: a dead meter is worse than a skip.
+    }
+    this.raf = requestAnimationFrame(this.loop);
+  };
 
-    const data = new Uint8Array(this.analyser.fftSize);
-    this.analyser.getByteTimeDomainData(data);
+  private tick(): void {
+    const analyser = this.analyser;
+    if (!analyser) return;
+    const data = new Uint8Array(analyser.fftSize);
+    analyser.getByteTimeDomainData(data);
     let sum = 0;
     for (let i = 0; i < data.length; i += 1) {
       const v = (data[i] - 128) / 128;
       sum += v * v;
     }
     const rms = Math.sqrt(sum / data.length);
-    const level = Math.min(1, rms * 7);
-    this.onLevel?.(level);
+
+    // Fast attack, slow release, so the meter moves like a voice and not like a
+    // seizure. The gate itself uses the raw value.
+    this.level = rms > this.level ? this.level * 0.35 + rms * 0.65 : this.level * 0.88 + rms * 0.12;
 
     const now = performance.now();
 
@@ -283,29 +371,52 @@ export class AlwaysListener {
       }
     }
 
+    // The room, measured only while nobody is talking, so her own voice never
+    // raises the gate that is waiting for it.
+    if (!this.capturing && !this.paused) {
+      this.floor = this.floor === 0 ? rms : this.floor * 0.94 + rms * 0.06;
+      this.floor = Math.min(0.06, Math.max(0.0015, this.floor));
+      if (rms > GATE_MIN * 0.6) this.silent = false;
+    }
+
+    const gate = this.gate;
+    const open = rms > gate;
+    const sustained = rms > gate * 0.55;
+    if (open) this.lastHeardAt = now;
+
     if (!this.paused) {
-      if (rms > SPEECH_ON) {
+      if (open) {
         this.lastVoiceAt = now;
-        if (!this.capturing) {
+        if (this.capturing) {
+          // A capture can outlive the sound that started it: a second word, a
+          // louder syllable. It still counts as speech.
           this.speechStarted = true;
-          this.beginCapture();
+        } else {
+          this.beginCapture(true);
         }
-      } else if (this.capturing && rms > SPEECH_OFF) {
+      } else if (this.capturing && sustained) {
         this.lastVoiceAt = now;
       }
 
       if (this.capturing) {
+        if (rms > this.peak) this.peak = rms;
         const silence = now - this.lastVoiceAt;
         const elapsed = now - this.startedAt;
-        const spoken = this.speechStarted && silence > SILENCE_MS && elapsed > MIN_MS;
+        const spoken = this.speechStarted && silence > SILENCE_MS && elapsed > MIN_CAPTURE_MS;
         const tooLong = elapsed > MAX_MS;
         const forcedQuiet = this.forced && silence > 3_500;
         if (spoken || tooLong || forcedQuiet) void this.endCapture();
       }
     }
 
-    this.raf = requestAnimationFrame(this.loop);
-  };
+    this.onLevel?.({
+      level: Math.min(1, this.level * 7),
+      threshold: Math.min(1, gate * 7),
+      hearing: now - this.lastHeardAt < 400,
+      live: this.opened && !this.paused,
+      silent: this.silent,
+    });
+  }
 
   async close(): Promise<void> {
     this.opened = false;
@@ -338,7 +449,9 @@ export class AlwaysListener {
       }
     }
     this.ctx = null;
-    this.onLevel?.(0);
+    this.level = 0;
+    this.floor = 0;
+    this.onLevel?.({ level: 0, threshold: 0.08, hearing: false, live: false, silent: false });
     this.onState?.("idle");
   }
 }

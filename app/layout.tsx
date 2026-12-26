@@ -29,11 +29,31 @@ const tamil = Noto_Sans_Tamil({
   display: "swap",
 });
 
+const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://udan-umber.vercel.app";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE),
   title: "Udan — voice gym coach",
   description:
     "A hands-free voice coach for the gym. Say your goal, it builds the session and calls every set out loud, in your language.",
   applicationName: "Udan",
+  manifest: "/manifest.webmanifest",
+  // app/icon.svg and app/apple-icon.png are picked up by file convention; the
+  // open graph image is app/opengraph-image.png.
+  openGraph: {
+    title: "Udan — say your workout, it builds it",
+    description:
+      "A hands-free voice coach that answers out loud, in the language you spoke. Built on Sarvam AI.",
+    url: SITE,
+    siteName: "Udan",
+    type: "website",
+    locale: "en_IN",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Udan — say your workout, it builds it",
+    description: "A hands-free voice coach that answers out loud, in the language you spoke.",
+  },
 };
 
 export const viewport: Viewport = {
@@ -41,7 +61,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  themeColor: "#0c0910",
+  themeColor: "#171717",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

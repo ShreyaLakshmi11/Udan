@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/apiError";
 import { transcribeAudio } from "@/lib/sarvam";
-import { DEFAULT_LANG, isLang, type LangMode } from "@/lib/lang";
+import { DEFAULT_LANG, isLang, langFromCode, type LangMode } from "@/lib/lang";
 import { clientIp, takeCall } from "@/lib/limits";
 
 export const runtime = "nodejs";
@@ -50,7 +50,9 @@ export async function POST(req: Request) {
     const rawLang = form.get("lang");
     const lang: LangMode = rawLang === "auto" ? "auto" : isLang(rawLang) ? rawLang : DEFAULT_LANG;
     const result = await transcribeAudio(blob, filenameFor(blob.type || ""), lang);
-    return NextResponse.json(result);
+    // The browser should not have to re-implement the mapping from "en-IN" to a
+    // voice we own, so the same answer goes back in both forms.
+    return NextResponse.json({ ...result, detected_lang: langFromCode(result.language_code) });
   } catch (err) {
     return errorResponse(err);
   }

@@ -2,11 +2,12 @@
 
 import { useState, type ReactNode } from "react";
 import Ring from "./Ring";
-import Mascot, { type MascotState } from "./Mascot";
-import Words from "./Words";
 import EquipmentIcon from "./EquipmentIcon";
 import MicButton, { type MicState } from "./MicButton";
+import LevelMeter from "./LevelMeter";
 import { GROUP_EN, getExercise, nameEn } from "@/lib/exercises";
+import { langOption, type Lang } from "@/lib/lang";
+import type { MeterInfo } from "@/lib/listener";
 import type { Line } from "@/lib/lines";
 import type { SessionState } from "@/lib/types";
 
@@ -20,8 +21,10 @@ export default function SessionScreen({
   state,
   coach,
   heard,
+  heardLang,
+  replyLang,
   mic,
-  level,
+  meter,
   restLeft,
   restTotal,
   timerLeft,
@@ -29,6 +32,8 @@ export default function SessionScreen({
   timerRunning,
   auto,
   error,
+  name,
+  mode,
   onMic,
   onRepeat,
   onSkip,
@@ -36,16 +41,17 @@ export default function SessionScreen({
   onSay,
   onToggleAuto,
   onTimerToggle,
-  cameraOn,
-  onToggleCamera,
   camera,
   micPaused,
 }: {
   state: SessionState;
   coach: Line | null;
   heard: string;
+  /** The language Sarvam heard, and the one the reply was written in. */
+  heardLang: Lang | null;
+  replyLang: Lang | null;
   mic: MicState;
-  level: number;
+  meter: MeterInfo;
   restLeft: number;
   restTotal: number;
   timerLeft: number;
@@ -53,6 +59,8 @@ export default function SessionScreen({
   timerRunning: boolean;
   auto: boolean;
   error: string | null;
+  name: string;
+  mode: "voice" | "camera";
   onMic: () => void;
   onRepeat: () => void;
   onSkip: () => void;
@@ -60,8 +68,6 @@ export default function SessionScreen({
   onSay: (text: string) => void;
   onToggleAuto: () => void;
   onTimerToggle: () => void;
-  cameraOn: boolean;
-  onToggleCamera: () => void;
   camera: ReactNode;
   micPaused: boolean;
 }) {
@@ -75,23 +81,24 @@ export default function SessionScreen({
   const resting = restLeft > 0;
   const restPct = resting && restTotal > 0 ? Math.round(((restTotal - restLeft) / restTotal) * 100) : 0;
   const timerPct = timerTotal > 0 ? Math.round(((timerTotal - timerLeft) / timerTotal) * 100) : 0;
+  const waitingForReady = !resting && !timerRunning;
 
   const label =
     micPaused
       ? "Mic paused. Tap to resume"
       : mic === "listening"
-      ? "Listening — just talk"
-      : mic === "preparing"
-        ? "Preparing audio…"
-        : mic === "thinking"
-          ? "Thinking…"
-          : mic === "speaking"
-            ? "Udan is speaking…"
-            : resting
-              ? `Rest ${restLeft}s`
-              : auto
-                ? "Listening — just talk"
-                : "Hands-free off";
+        ? "Listening. Just talk."
+        : mic === "preparing"
+          ? "Preparing audio…"
+          : mic === "thinking"
+            ? "Thinking…"
+            : mic === "speaking"
+              ? "Udan is speaking…"
+              : resting
+                ? `Rest ${restLeft}s`
+                : auto
+                  ? "Listening. Just talk."
+                  : "Hands-free off";
 
   function send() {
     const text = typed.trim();
@@ -112,13 +119,18 @@ export default function SessionScreen({
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+    <div className="session">
       <div className="session-top">
         <div className={`progress-wrap${pct >= 100 ? " full" : ""}`}>
           <div className="progress-fill" style={{ width: `${pct}%` }} />
         </div>
-        <div className="counter">
-          {state.block + 1}/{state.plan.blocks.length} · {doneSets}/{totalSets} sets
+        <div className="session-top-row">
+          <span className="counter">
+            {state.block + 1}/{state.plan.blocks.length} · {doneSets}/{totalSets} sets
+          </span>
+          <span className={`mode-chip${mode === "camera" ? " camera" : ""}`}>
+            {mode === "camera" ? "Camera" : "Voice only"}
+          </span>
         </div>
       </div>
 
@@ -135,7 +147,7 @@ export default function SessionScreen({
             </div>
           </div>
           <div className="equip" aria-hidden="true">
-            <EquipmentIcon equipment={ex.equipment} size={46} />
+            <EquipmentIcon equipment={ex.equipment} size={44} />
             <span className="equip-label">{ex.equipment === "none" ? "bodyweight" : ex.equipment}</span>
           </div>
         </div>
@@ -162,31 +174,42 @@ export default function SessionScreen({
           </div>
         </div>
 
+        {state.log.length > 0 && (
+          <div className="last-set">
+            <span className="last-set-label">Last set</span>
+            <span className="last-set-value">
+              {state.log[state.log.length - 1].weightKg
+                ? `${state.log[state.log.length - 1].weightKg} kg × `
+                : ""}
+              {state.log[state.log.length - 1].reps} reps
+            </span>
+          </div>
+        )}
+
         {!resting && timerTotal > 0 && (
-          <div className={`timer-row${timerRunning ? " running" : ""}`}>
-            <button
-              type="button"
-              className={`timer-btn${timerRunning ? " on" : ""}`}
-              onClick={onTimerToggle}
-              aria-label={timerRunning ? "Pause set timer" : "Start set timer"}
-            >
-              {timerRunning ? (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <rect x="6" y="4.5" width="4" height="15" rx="1.4" />
-                  <rect x="14" y="4.5" width="4" height="15" rx="1.4" />
-                </svg>
-              ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M7 4.5l12 7.5-12 7.5z" />
-                </svg>
-              )}
-            </button>
+          <div className={`timer-row${timerRunning ? " running" : ""}${waitingForReady ? " waiting" : ""}`}>
             <div className="timer-main">
-              <Ring value={timerTotal > 0 ? timerLeft / timerTotal : 0} size={54} stroke={4} tone={timerRunning ? "accent" : "ok"}>
+              <Ring
+                value={timerTotal > 0 ? timerLeft / timerTotal : 0}
+                size={64}
+                stroke={4}
+                tone={timerRunning ? "accent" : "ok"}
+              >
                 <span className="timer-num">{mmss(timerLeft)}</span>
               </Ring>
             </div>
-            <span className="timer-label">{timerRunning ? "SET TIMER" : "SAY READY"}</span>
+            <div className="timer-side">
+              <button
+                type="button"
+                className={`ready-btn${timerRunning ? " on" : ""}`}
+                onClick={onTimerToggle}
+              >
+                {timerRunning ? "Pause timer" : "Say \u201cready\u201d"}
+              </button>
+              <span className="timer-label">
+                {timerRunning ? "SET TIMER RUNNING" : "OR TAP HERE TO START THE SET"}
+              </span>
+            </div>
           </div>
         )}
 
@@ -206,53 +229,50 @@ export default function SessionScreen({
         </div>
       </div>
 
-      {cameraOn && camera}
-
-      <div className="mascot-row">
-        <Mascot
-          state={
-            (mic === "listening"
-              ? "listening"
-              : mic === "thinking" || mic === "preparing"
-                ? "thinking"
-                : mic === "speaking"
-                  ? "speaking"
-                  : resting
-                    ? "rest"
-                    : "idle") as MascotState
-          }
-          size={56}
-        />
-      </div>
+      {mode === "camera" && !resting && camera}
 
       <div className="talk">
-        {heard && <div className="bubble said">{heard}</div>}
-        {coach && <div className="bubble coach"><Words text={coach.en} /></div>}
+        {heard && (
+          <div className="bubble said">
+            <span className="bubble-tag">
+              {heardLang ? `heard · ${langOption(heardLang).label}` : "heard"}
+            </span>
+            {heard}
+          </div>
+        )}
+        {coach && (
+          <div className="bubble coach">
+            <span className="bubble-tag">
+              {replyLang ? `replying in ${langOption(replyLang).label}` : "coach"}
+            </span>
+            {coach.en}
+          </div>
+        )}
+      </div>
+
+      <div className="mic-block">
+        <div className="mic-row">
+          <MicButton state={mic} level={meter.level} restPct={restPct} onClick={onMic} />
+          <div className="mic-side">
+            <div className="mic-label">{mic === "idle" && !resting ? <strong>{label}</strong> : label}</div>
+            <LevelMeter info={meter} mic={mic} paused={micPaused} />
+          </div>
+        </div>
       </div>
 
       <div className="dock">
-        <MicButton state={mic} level={level} restPct={restPct} onClick={onMic} />
-        <div className="mic-label">{mic === "idle" && !resting ? <strong>{label}</strong> : label}</div>
-
-        <div className={`listen-row${micPaused ? " paused" : ""}`}>
-          <span className="level-meter" aria-hidden="true">
-            <span style={{ width: `${Math.max(3, Math.round(level * 100))}%` }} />
-          </span>
-          <span className="listen-note">
-            {micPaused
-              ? "The phone paused the mic. One tap brings it back."
-              : mic === "listening"
-                ? auto
-                  ? "Always listening · no tap needed"
-                  : "Tap the mic, then talk"
-                : mic === "speaking"
-                  ? "Playing the coach"
-                  : mic === "thinking" || mic === "preparing"
-                    ? "Working on what you said"
-                    : resting
-                      ? "Rest. It listens again when the set starts"
-                      : "Mic idle"}
-          </span>
+        <div className="listen-note">
+          {micPaused
+            ? "The phone paused the mic. One tap brings it back."
+            : mic === "speaking"
+              ? "Playing the coach"
+              : mic === "thinking" || mic === "preparing"
+                ? "Working on what you said"
+                : resting
+                  ? "Rest. It listens again when the set starts"
+                  : auto
+                    ? "Always listening. No tap needed."
+                    : "Tap the mic, then talk"}
         </div>
 
         <div className="actions">
@@ -281,7 +301,7 @@ export default function SessionScreen({
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
                 d="M4 12h13M12 5l7 7-7 7"
-                stroke="#cfd8e3"
+                stroke="currentColor"
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -295,10 +315,9 @@ export default function SessionScreen({
             <span className={`switch${auto ? " on" : ""}`} aria-hidden="true" />
             Hands-free {auto ? "on" : "off"}
           </button>
-          <button type="button" className="toggle" onClick={onToggleCamera}>
-            <span className={`switch${cameraOn ? " on" : ""}`} aria-hidden="true" />
-            Camera {cameraOn ? "on" : "off"}
-          </button>
+          <span className="toggle-static">
+            {doneSets} sets logged
+          </span>
         </div>
       </div>
     </div>

@@ -154,6 +154,37 @@ export function personVisible(lm: Landmarks): boolean {
   return need.every((i) => lm[i] && vis(lm[i]) > 0.5);
 }
 
+/** How much of the body the camera can actually see. */
+export interface Framing {
+  body: "none" | "upper" | "full";
+  /** 0..1, from the joints that matter for judging a rep */
+  confidence: number;
+}
+
+/**
+ * What the camera can see, in words the screen can use.
+ *
+ * "Whole body" means the ankles are there too, which is the difference between a
+ * camera that can count a squat and one that cannot.
+ */
+export function framing(lm: Landmarks | null): Framing {
+  if (!lm || !personVisible(lm)) return { body: "none", confidence: 0 };
+  const ankles = [L.lAnkle, L.rAnkle].filter((i) => lm[i] && vis(lm[i]) > 0.4).length;
+  const knees = [L.lKnee, L.rKnee].filter((i) => lm[i] && vis(lm[i]) > 0.4).length;
+  const confidence =
+    [L.lShoulder, L.rShoulder, L.lHip, L.rHip, L.lKnee, L.rKnee, L.lAnkle, L.rAnkle].reduce(
+      (n, i) => n + vis(lm[i]),
+      0,
+    ) / 8;
+  if (ankles >= 1 && knees >= 1) return { body: "full", confidence };
+  return { body: "upper", confidence };
+}
+
+/** Patterns that are judged from the legs, so the feet have to be in frame. */
+export function needsLegs(pattern: string): boolean {
+  return pattern === "squat" || pattern === "lunge" || pattern === "hinge" || pattern === "calf";
+}
+
 export interface CheckResult {
   issues: IssueId[];
   /** 0..1 how sure the geometry is, from landmark confidence */
