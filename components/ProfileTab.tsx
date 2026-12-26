@@ -1,0 +1,115 @@
+"use client";
+
+import LangPicker from "./LangPicker";
+import { DIFFICULTIES, difficultyOption, type Difficulty } from "@/lib/difficulty";
+import type { Lang } from "@/lib/lang";
+import type { GameStats } from "@/lib/gamify";
+
+export type ThemeChoice = "system" | "light" | "dark";
+
+/**
+ * Her setup, in one place: name, training level, appearance, voice language.
+ * Everything here is stored on the device, so there is nothing to log in to.
+ */
+export default function ProfileTab({
+  name,
+  onEditName,
+  difficulty,
+  setDifficulty,
+  theme,
+  setTheme,
+  lang,
+  setLang,
+  langAuto,
+  setLangAuto,
+  stats,
+  onOpenHistory,
+}: {
+  name: string;
+  onEditName: () => void;
+  difficulty: Difficulty;
+  setDifficulty: (d: Difficulty) => void;
+  theme: ThemeChoice;
+  setTheme: (t: ThemeChoice) => void;
+  lang: Lang;
+  setLang: (l: Lang) => void;
+  langAuto: boolean;
+  setLangAuto: (a: boolean) => void;
+  stats: GameStats;
+  onOpenHistory: () => void;
+}) {
+  return (
+    <div>
+      <h1 className="screen-title">Profile</h1>
+      <p className="screen-sub">
+        Level {stats.level} · {stats.levelName} · {stats.points} points
+      </p>
+
+      <div className="section-head">
+        <span className="section-title">You</span>
+      </div>
+      <div className="card">
+        <div className="row" style={{ paddingTop: 0 }}>
+          <span>Name</span>
+          <button type="button" className="link-btn" onClick={onEditName}>
+            {name || "Add your name"}
+          </button>
+        </div>
+        <div className="row" style={{ paddingBottom: 0, borderBottom: 0 }}>
+          <span>History</span>
+          <button type="button" className="link-btn" onClick={onOpenHistory}>
+            Open
+          </button>
+        </div>
+      </div>
+
+      <div className="section-head">
+        <span className="section-title">Training level</span>
+      </div>
+      <div className="seg" role="radiogroup" aria-label="Training level">
+        {DIFFICULTIES.map((d) => (
+          <button
+            key={d.id}
+            type="button"
+            role="radio"
+            aria-checked={difficulty === d.id}
+            className={difficulty === d.id ? "on" : ""}
+            onClick={() => setDifficulty(d.id)}
+          >
+            {d.label}
+          </button>
+        ))}
+      </div>
+      <p className="hint" style={{ marginTop: 8 }}>
+        {difficultyOption(difficulty).note}
+      </p>
+
+      <div className="section-head">
+        <span className="section-title">Appearance</span>
+      </div>
+      <div className="seg" role="radiogroup" aria-label="Appearance">
+        {(["system", "light", "dark"] as ThemeChoice[]).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="radio"
+            aria-checked={theme === t}
+            className={theme === t ? "on" : ""}
+            onClick={() => setTheme(t)}
+          >
+            {t.charAt(0).toUpperCase() + t.slice(1)}
+          </button>
+        ))}
+      </div>
+
+      <div className="section-head">
+        <span className="section-title">Coach voice</span>
+      </div>
+      <LangPicker value={lang} onChange={setLang} langAuto={langAuto} setLangAuto={setLangAuto} />
+
+      <p className="footer-note">
+        Udan is a training assistant, not medical advice. Everything is stored on this device.
+      </p>
+    </div>
+  );
+}
