@@ -370,3 +370,13 @@ history stays in the browser, which is the default.
 All three return the same `{ error, detail, status }` shape as the Sarvam routes when something goes
 wrong, and none of them touch the Sarvam counter: database calls are not voice calls, so the daily cap in
 `lib/limits.ts` only ever counts `/api/stt`, `/api/tts`, `/api/plan` and `/api/coach`.
+
+## What's in it
+
+- Hands-free Tamil voice coach: speak your goal, it builds the session and calls every set and rest out loud.
+- Five coach voices: Tamil, Hindi, Telugu, Kannada and Malayalam. The screen stays English.
+- Per-set timer you control by voice: say stop to pause it, say finish to move to the next exercise.
+- Every exercise card shows setup, movement and the one mistake to avoid, with an equipment drawing.
+- Optional camera form check: counts reps from your joints and calls out a few specific form faults. Runs in the browser, no server call.
+- Sessions are saved to Postgres and listed on a history screen, tied to the device. No login.
+- Cost guard on the voice endpoints, so a public link cannot drain the Sarvam credits.
