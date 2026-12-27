@@ -685,6 +685,39 @@ export default function UdanApp() {
     go("done");
   }
 
+  /**
+   * Stop, mid-session. The mic closes, the coach stops talking, the timers and
+   * the wake lock go, and the screen returns to Workouts.
+   *
+   * A session stopped here is not saved: no history entry, no points, no day
+   * marked done. The sets she already logged still count toward today's strip,
+   * because she did them. Nothing on the server is written.
+   */
+  function stopSession() {
+    if (restTimerRef.current) window.clearInterval(restTimerRef.current);
+    restTimerRef.current = null;
+    clearSetTimer();
+    restLeftRef.current = 0;
+    setRestLeft(0);
+    setRestTotal(0);
+    setTimerRunning(false);
+    timerRunningRef.current = false;
+    setTimerTotal(0);
+    setTimerLeft(0);
+    void listenRef.current?.close();
+    listenRef.current = null;
+    stopSpeaking();
+    releaseAwake();
+    changeMic("idle");
+    setSession(null);
+    setStarted(false);
+    setCoach(null);
+    setHeard("");
+    setError(null);
+    setPlan(null);
+    go("workouts");
+  }
+
   /* ---------- motivating a running set ---------- */
 
   /**
@@ -1322,6 +1355,7 @@ export default function UdanApp() {
             needsTap={started && (micPaused || mic === "idle" || mic === "error")}
             onStart={() => void beginVoice()}
             onRetry={() => void startListening()}
+            onStop={stopSession}
             micPaused={micPaused}
           />
         )}

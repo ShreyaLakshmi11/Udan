@@ -37,6 +37,7 @@ export default function SessionScreen({
   needsTap,
   onStart,
   onRetry,
+  onStop,
   micPaused,
 }: {
   state: SessionState;
@@ -61,6 +62,8 @@ export default function SessionScreen({
   needsTap: boolean;
   onStart: () => void;
   onRetry: () => void;
+  /** End the session here: mic closed, voice stopped, back to Workouts. */
+  onStop: () => void;
   micPaused: boolean;
 }) {
   const block = state.plan.blocks[state.block];
@@ -109,7 +112,9 @@ export default function SessionScreen({
           <span className="counter">
             {state.block + 1}/{state.plan.blocks.length} · {doneSets}/{totalSets} sets
           </span>
-          <span className="mode-chip">Voice only</span>
+          <button type="button" className="stop-btn" onClick={onStop}>
+            Stop
+          </button>
         </div>
       </div>
 
