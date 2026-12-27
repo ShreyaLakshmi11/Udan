@@ -14,6 +14,7 @@ import WorkoutsTab from "./WorkoutsTab";
 import PlanTab from "./PlanTab";
 import ProgressTab from "./ProgressTab";
 import ProfileTab, { type ThemeChoice } from "./ProfileTab";
+import OwnerView from "./OwnerView";
 import DietTab from "./DietTab";
 import { buildWeek } from "@/lib/week";
 import TabBar, { type Tab } from "./TabBar";
@@ -44,7 +45,7 @@ import { localDay, pointsForSession, statsFrom, type GameInput } from "@/lib/gam
 import { toWav16kMono } from "@/lib/wav";
 import type { CoachResponse, HistoryEntry, SessionPlan, SessionState } from "@/lib/types";
 
-type Screen = Tab | "name" | "builtPlan" | "session" | "done" | "history";
+type Screen = Tab | "name" | "builtPlan" | "session" | "done" | "history" | "owner";
 
 const TABS: Tab[] = ["workouts", "plan", "diet", "progress", "profile"];
 const isTab = (s: Screen): s is Tab => (TABS as string[]).includes(s);
@@ -61,6 +62,7 @@ const ORDER: Record<Screen, number> = {
   session: 7,
   done: 8,
   history: 9,
+  owner: 10,
 };
 
 const LANG_KEY = "udan.lang.v1";
@@ -1242,6 +1244,7 @@ export default function UdanApp() {
             setLangAuto={setLangAuto}
             stats={gameStats}
             onOpenHistory={() => openHistory("setup")}
+            onOpenOwner={() => go("owner")}
             onVoice={profileVoice}
             onVoiceError={setError}
           />
@@ -1295,6 +1298,8 @@ export default function UdanApp() {
         {screen === "history" && (
           <HistoryScreen onBack={() => go(historyFrom === "done" && finished ? "done" : "workouts")} />
         )}
+
+        {screen === "owner" && <OwnerView onBack={() => go("profile")} />}
       </div>
 
       {isTab(screen) && <TabBar value={screen} onChange={(t) => go(t)} />}

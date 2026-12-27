@@ -26,6 +26,7 @@ export default function ProfileTab({
   setLangAuto,
   stats,
   onOpenHistory,
+  onOpenOwner,
   onVoice,
   onVoiceError,
 }: {
@@ -41,6 +42,7 @@ export default function ProfileTab({
   setLangAuto: (a: boolean) => void;
   stats: GameStats;
   onOpenHistory: () => void;
+  onOpenOwner: () => void;
   onVoice: (text: string) => Promise<string | null> | string | null;
   onVoiceError: (message: string) => void;
 }) {
@@ -122,8 +124,20 @@ export default function ProfileTab({
         onError={onVoiceError}
       />
 
+      <div className="section-head owner-head">
+        <span className="section-title">Owner</span>
+      </div>
+      <div className="card">
+        <div className="row" style={{ paddingTop: 0, paddingBottom: 0, borderBottom: 0 }}>
+          <span>Owner view</span>
+          <button type="button" className="link-btn" onClick={onOpenOwner}>
+            Passcode
+          </button>
+        </div>
+      </div>
+
       <p className="footer-note">
-        Udan is a training assistant, not medical advice. Everything is stored on this device.
+        Udan is a training assistant, not medical advice.
       </p>
     </div>
   );

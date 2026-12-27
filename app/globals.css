@@ -2441,3 +2441,35 @@ path.body-part.on {
 .score-share {
   margin-top: 12px;
 }
+
+/* ---------- owner view inside the app ---------- */
+
+.owner-head {
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: 1px solid var(--hair);
+}
+.owner-item {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--hair);
+}
+.owner-item:first-child {
+  padding-top: 0;
+}
+.owner-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.owner-name {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.owner-meta {
+  margin-top: 4px;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--ink);
+}
