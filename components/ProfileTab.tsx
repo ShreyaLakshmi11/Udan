@@ -27,6 +27,7 @@ export default function ProfileTab({
   stats,
   onOpenHistory,
   onOpenOwner,
+  onLogOut,
   onVoice,
   onVoiceError,
 }: {
@@ -43,6 +44,7 @@ export default function ProfileTab({
   stats: GameStats;
   onOpenHistory: () => void;
   onOpenOwner: () => void;
+  onLogOut: () => void;
   onVoice: (text: string) => Promise<string | null> | string | null;
   onVoiceError: (message: string) => void;
 }) {
@@ -63,10 +65,16 @@ export default function ProfileTab({
             {name || "Add your name"}
           </button>
         </div>
-        <div className="row" style={{ paddingBottom: 0, borderBottom: 0 }}>
+        <div className="row">
           <span>History</span>
           <button type="button" className="link-btn" onClick={onOpenHistory}>
             Open
+          </button>
+        </div>
+        <div className="row" style={{ paddingBottom: 0, borderBottom: 0 }}>
+          <span>Log out of this name</span>
+          <button type="button" className="link-btn" onClick={onLogOut}>
+            Log out
           </button>
         </div>
       </div>

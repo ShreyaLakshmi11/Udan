@@ -141,16 +141,20 @@ input, textarea, select {
   align-items: center;
   gap: 9px;
   min-width: 0;
+  flex: 0 1 auto;
 }
 
 .brand-mark {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   font-family: var(--display);
   font-weight: 700;
-  font-size: 20px;
+  /* Close to a screen title, still clearly the header: 20px read as a label. */
+  font-size: 26px;
+  line-height: 1.1;
   letter-spacing: -0.03em;
+  white-space: nowrap;
   color: var(--ink);
 }
 
@@ -189,7 +193,8 @@ input, textarea, select {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 55vw;
+  min-width: 0;
+  max-width: 46vw;
 }
 
 .profile-chip:active {
@@ -2470,6 +2475,15 @@ path.body-part.on {
 .owner-meta {
   margin-top: 4px;
   font-size: 15px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+/* ---------- plain notes under a measurement ---------- */
+
+.body-note {
+  margin-top: 6px;
+  font-size: 15.5px;
   line-height: 1.35;
   color: var(--ink);
 }

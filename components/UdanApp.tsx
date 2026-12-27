@@ -40,6 +40,7 @@ import {
   type TodayState,
 } from "@/lib/today";
 import { displayName, saveDisplayName } from "@/lib/device";
+import { clearOwnerPasscode } from "@/lib/owner";
 import { DEFAULT_DIFFICULTY, isDifficulty, type Difficulty } from "@/lib/difficulty";
 import { localDay, pointsForSession, statsFrom, type GameInput } from "@/lib/gamify";
 import { toWav16kMono } from "@/lib/wav";
@@ -473,6 +474,46 @@ export default function UdanApp() {
     setDietPrefs(loadDietPrefs());
     setToday(loadToday());
     go("workouts");
+  }
+
+  /**
+   * Log out: forget the name on this phone and go back to the name screen.
+   *
+   * What it clears: the name, the owner passcode for this tab, and everything
+   * the running app holds in memory (a session in progress, a built plan, the
+   * day's marker). What it keeps: this name's saved history, measurements and
+   * food preferences, which are stored under the name itself, and the device
+   * token, so signing back in with the same name finds the same sessions on the
+   * server. Nothing is deleted.
+   */
+  function logOut() {
+    void listenRef.current?.close();
+    listenRef.current = null;
+    stopSpeaking();
+    if (setTimerRef.current) window.clearInterval(setTimerRef.current);
+    if (restTimerRef.current) window.clearInterval(restTimerRef.current);
+    setTimerRef.current = null;
+    restTimerRef.current = null;
+    clearOwnerPasscode();
+    saveDisplayName("");
+    setProfileName("");
+    setHistory([]);
+    setToday(emptyToday());
+    setSession(null);
+    setPlan(null);
+    setFinished(null);
+    setCoach(null);
+    setHeard("");
+    setError(null);
+    setGoal("");
+    setFocus([]);
+    setStarted(false);
+    setTimerRunning(false);
+    setRestLeft(0);
+    setRestTotal(0);
+    setTimerTotal(0);
+    setTimerLeft(0);
+    go("name");
   }
 
   /* ---------- today ---------- */
@@ -1133,7 +1174,7 @@ export default function UdanApp() {
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark">
-            <Logo size={24} />
+            <Logo size={32} />
             Udan
           </span>
         </div>
@@ -1245,6 +1286,7 @@ export default function UdanApp() {
             stats={gameStats}
             onOpenHistory={() => openHistory("setup")}
             onOpenOwner={() => go("owner")}
+            onLogOut={logOut}
             onVoice={profileVoice}
             onVoiceError={setError}
           />
