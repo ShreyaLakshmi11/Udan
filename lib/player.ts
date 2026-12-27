@@ -3,6 +3,8 @@
  * keeps its "this page may play sound" permission after the first tap.
  */
 
+import type { Lang } from "./lang";
+
 const cache = new Map<string, string>();
 /** Prefetches that are already in flight, so a burst of the same line is one call. */
 const inFlight = new Set<string>();
@@ -86,7 +88,11 @@ export function stopSpeaking(): void {
   }
 }
 
-async function fetchAudio(text: string, lang: string): Promise<string> {
+async function fetchAudio(text: string, lang: Lang): Promise<string> {
+  if (!lang) {
+    // Loud on purpose: this is the class of bug that spoke an English line in Hindi.
+    console.error("[udan] TTS requested with no language:", text.slice(0, 60));
+  }
   const key = `${lang}:${text}`;
   const cached = cache.get(key);
   if (cached) return cached;
@@ -156,7 +162,7 @@ function browserSpeak(text: string, lang: string): Promise<void> {
 }
 
 /** Speaks the text and resolves when the audio has finished playing. */
-export async function speak(text: string, lang = "ta"): Promise<void> {
+export async function speak(text: string, lang: Lang): Promise<void> {
   const clean = text.trim();
   if (!clean) return;
 
@@ -238,7 +244,7 @@ export async function speak(text: string, lang = "ta"): Promise<void> {
 }
 
 /** Speaks without waiting, for prefetch-style use. */
-export function prefetch(text: string, lang = "ta"): void {
+export function prefetch(text: string, lang: Lang): void {
   const clean = text.trim();
   const key = `${lang}:${clean}`;
   if (!clean || cache.has(key) || inFlight.has(key)) return;

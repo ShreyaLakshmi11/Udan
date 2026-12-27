@@ -96,16 +96,6 @@ export default function WorkoutsTab({
 
       {error && <div className="banner error">{error}</div>}
 
-      <div className="voice-cta">
-        <VoiceInput onText={(t) => setGoal(t)} onError={onError} disabled={building} title="Say your workout" />
-        <span className="voice-cta-main">
-          <span className="voice-cta-title">Say your workout</span>
-          <span className="voice-cta-sub">
-            {goal ? `"${goal}"` : "Tap the mic and talk. It builds the session from your words."}
-          </span>
-        </span>
-      </div>
-
       <div className="section-head">
         <span className="section-title">Muscle focus</span>
         {focus.length > 0 && (
@@ -135,6 +125,16 @@ export default function WorkoutsTab({
       </div>
 
       <div className="card">
+        {/* The mic belongs with the box it fills, not up the page from it. */}
+        <div className="goal-voice">
+          <VoiceInput onText={(t) => setGoal(t)} onError={onError} disabled={building} title="Say your workout" />
+          <span className="goal-voice-main">
+            <span className="goal-voice-title">Say your workout</span>
+            <span className="goal-voice-sub">
+              {goal ? `"${goal}"` : "Tap the mic and talk. It fills this box in."}
+            </span>
+          </span>
+        </div>
         <textarea
           className="textarea"
           value={goal}

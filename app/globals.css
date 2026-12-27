@@ -2141,3 +2141,49 @@ path.body-part.on {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+
+/* the voice row inside Today's goal: mic, box and chips are one unit */
+.goal-voice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--hair);
+}
+
+.goal-voice .btn-voice {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: none;
+}
+
+.goal-voice .btn-voice.on {
+  background: var(--red);
+}
+
+.goal-voice-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.goal-voice-title {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.goal-voice-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
