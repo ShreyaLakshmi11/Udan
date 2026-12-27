@@ -54,7 +54,7 @@ export default function LangPicker({
       </div>
       {compact ? null : (
         <p className="hint" style={{ marginTop: 8 }}>
-          Auto answers in whatever language you spoke. Picking one pins it.
+          The coach answers in whatever language you spoke. Picking one sets the voice for clips the mic cannot place.
         </p>
       )}
     </div>

@@ -18,12 +18,15 @@ export default function LevelMeter({
   mic,
   paused,
   note,
+  barsOnly = false,
 }: {
   info: MeterInfo;
   mic: MicState;
   paused: boolean;
   /** Overrides the status line when the screen knows something better. */
   note?: string | null;
+  /** Bars only: the screen already says the state in its own words. */
+  barsOnly?: boolean;
 }) {
   const level = Math.max(0, Math.min(1, info.level));
   const lit = Math.round(level * BARS);
@@ -61,10 +64,12 @@ export default function LevelMeter({
           />
         ))}
       </div>
-      <div className="meter-status">
-        <span className={`meter-dot${hearing ? " hot" : live ? " on" : ""}`} aria-hidden="true" />
-        <span>{status}</span>
-      </div>
+      {!barsOnly && (
+        <div className="meter-status">
+          <span className={`meter-dot${hearing ? " hot" : live ? " on" : ""}`} aria-hidden="true" />
+          <span>{status}</span>
+        </div>
+      )}
     </div>
   );
 }

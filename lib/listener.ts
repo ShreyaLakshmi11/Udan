@@ -53,7 +53,10 @@ export interface MeterInfo {
   silent: boolean;
 }
 
-const SILENCE_MS = 1_000;
+// How long a pause ends the utterance. A second was polite; it also put a full
+// second of dead air in front of every command. Half a second still leaves room
+// for a breath in the middle of a sentence and answers twice as fast.
+const SILENCE_MS = 550;
 const MAX_MS = 18_000;
 /** Once speech starts, keep recording at least this long: "ready" is one word. */
 const MIN_CAPTURE_MS = 850;
@@ -76,6 +79,8 @@ export class AlwaysListener {
   onState?: (state: ListenState, reason?: string) => void;
   onClip?: (clip: Clip) => void;
   onError?: (message: string) => void;
+  /** She talked over the coach: stop it and take her turn. */
+  onBarge?: () => void;
 
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
@@ -97,6 +102,8 @@ export class AlwaysListener {
   private opened = false;
   private paused = false;
   private silent = false;
+  private muted = false;
+  private bargeFrames = 0;
 
   /** Slow average of the room, the gate's reference. */
   private floor = 0;
@@ -118,6 +125,21 @@ export class AlwaysListener {
 
   get isCapturing(): boolean {
     return this.capturing;
+  }
+
+  /**
+   * Half duplex. While the coach is speaking the gate stays shut, so the mic
+   * never transcribes the speaker it is sitting next to. The stream itself is
+   * never closed: reopening it is what costs a tap on a phone.
+   */
+  setMuted(next: boolean): void {
+    this.muted = next;
+    this.bargeFrames = 0;
+    if (next && this.capturing) void this.endCapture();
+  }
+
+  get isMuted(): boolean {
+    return this.muted;
   }
 
   get gate(): number {
@@ -385,27 +407,42 @@ export class AlwaysListener {
     if (open) this.lastHeardAt = now;
 
     if (!this.paused) {
-      if (open) {
-        this.lastVoiceAt = now;
-        if (this.capturing) {
-          // A capture can outlive the sound that started it: a second word, a
-          // louder syllable. It still counts as speech.
-          this.speechStarted = true;
+      if (this.muted) {
+        // Half duplex: the coach is talking. Nothing here becomes a turn. A
+        // voice loud enough to beat the echo of its own speaker, and to hold
+        // that level for a moment, is her interrupting rather than the speaker.
+        if (open && rms > gate * 1.7 && rms > 0.03) {
+          this.bargeFrames += 1;
+          if (this.bargeFrames >= 5) {
+            this.bargeFrames = 0;
+            this.onBarge?.();
+          }
         } else {
-          this.beginCapture(true);
+          this.bargeFrames = 0;
         }
-      } else if (this.capturing && sustained) {
-        this.lastVoiceAt = now;
-      }
+      } else {
+        if (open) {
+          this.lastVoiceAt = now;
+          if (this.capturing) {
+            // A capture can outlive the sound that started it: a second word, a
+            // louder syllable. It still counts as speech.
+            this.speechStarted = true;
+          } else {
+            this.beginCapture(true);
+          }
+        } else if (this.capturing && sustained) {
+          this.lastVoiceAt = now;
+        }
 
-      if (this.capturing) {
-        if (rms > this.peak) this.peak = rms;
-        const silence = now - this.lastVoiceAt;
-        const elapsed = now - this.startedAt;
-        const spoken = this.speechStarted && silence > SILENCE_MS && elapsed > MIN_CAPTURE_MS;
-        const tooLong = elapsed > MAX_MS;
-        const forcedQuiet = this.forced && silence > 3_500;
-        if (spoken || tooLong || forcedQuiet) void this.endCapture();
+        if (this.capturing) {
+          if (rms > this.peak) this.peak = rms;
+          const silence = now - this.lastVoiceAt;
+          const elapsed = now - this.startedAt;
+          const spoken = this.speechStarted && silence > SILENCE_MS && elapsed > MIN_CAPTURE_MS;
+          const tooLong = elapsed > MAX_MS;
+          const forcedQuiet = this.forced && silence > 3_500;
+          if (spoken || tooLong || forcedQuiet) void this.endCapture();
+        }
       }
     }
 

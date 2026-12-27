@@ -1,13 +1,57 @@
 import { getExercise, nameEn } from "./exercises";
 import type { HistoryEntry, SessionPlan, SessionState } from "./types";
 
-const KEY = "udan.history.v1";
+const LEGACY_KEY = "udan.history.v1";
+const KEY_PREFIX = "udan.history.v2.";
 const MAX = 10;
+
+/**
+ * History belongs to the username that was typed on the way in.
+ *
+ * There are no accounts here, so the username is just a local key: the same
+ * name finds the same sessions, a different name starts clean, and nothing
+ * leaves the browser. A name with no latin characters still gets a stable key.
+ */
+export function userSlug(): string {
+  if (typeof window === "undefined") return "";
+  let name = "";
+  try {
+    name = window.localStorage.getItem("udan.name.v1") || "";
+  } catch {
+    return "";
+  }
+  const clean = name.trim().toLowerCase();
+  if (!clean) return "";
+  const slug = clean.replace(/\s+/g, "-").replace(/[^a-z0-9\-_]/g, "");
+  if (slug) return slug.slice(0, 40);
+  let h = 0;
+  for (let i = 0; i < clean.length; i += 1) h = (h * 31 + clean.charCodeAt(i)) >>> 0;
+  return `u${h.toString(36)}`;
+}
+
+export function historyKey(): string {
+  const slug = userSlug();
+  return slug ? KEY_PREFIX + slug : LEGACY_KEY;
+}
+
+/** A session saved before usernames existed still belongs to the first one. */
+export function adoptLegacyHistory(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const key = historyKey();
+    if (key === LEGACY_KEY) return;
+    if (window.localStorage.getItem(key)) return;
+    const legacy = window.localStorage.getItem(LEGACY_KEY);
+    if (legacy) window.localStorage.setItem(key, legacy);
+  } catch {
+    /* storage blocked */
+  }
+}
 
 export function loadHistory(): HistoryEntry[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(KEY);
+    const raw = window.localStorage.getItem(historyKey());
     if (!raw) return [];
     const parsed = JSON.parse(raw) as HistoryEntry[];
     return Array.isArray(parsed) ? parsed.slice(-MAX) : [];
@@ -41,7 +85,7 @@ export function saveSession(state: SessionState): HistoryEntry[] {
   const entry = sessionToHistory(state);
   const all = [...loadHistory(), entry].slice(-MAX);
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(all));
+    window.localStorage.setItem(historyKey(), JSON.stringify(all));
   } catch {
     /* storage full or blocked - the session still finished */
   }
@@ -50,7 +94,7 @@ export function saveSession(state: SessionState): HistoryEntry[] {
 
 export function clearHistory(): void {
   try {
-    window.localStorage.removeItem(KEY);
+    window.localStorage.removeItem(historyKey());
   } catch {
     /* ignore */
   }

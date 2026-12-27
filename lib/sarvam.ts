@@ -20,6 +20,9 @@ import { DEFAULT_LANG, langOption, type Lang, type LangMode } from "./lang";
 
 const BASE_URL = process.env.SARVAM_BASE_URL || "https://api.sarvam.ai";
 
+/** Speaking rate for the coach. 1.0 is Bulbul's default; a touch faster reads human. */
+const TTS_PACE = Math.min(1.3, Math.max(0.8, Number(process.env.SARVAM_TTS_PACE || 1.08)));
+
 /** Model choices. Change these strings to change models - nothing else. */
 export const MODELS = {
   /** speech to text: saaras:v4 is the current model */
@@ -197,9 +200,15 @@ export async function synthesizeSpeech(
       language_code: voice.code,
       speaker: opts.speaker || voice.speaker || MODELS.ttsSpeaker,
       model: MODELS.tts,
-      pace: opts.pace ?? 1.0,
+      // Slightly above 1.0: at the default a short command drags, which reads
+      // as a robot rather than a coach. 0.5 temperature keeps short lines
+      // steady instead of wobbly.
+      pace: opts.pace ?? TTS_PACE,
+      temperature: 0.5,
       speech_sample_rate: 22050,
       output_audio_codec: "wav",
+      // Turns "60 kg" and "8 reps" into words a TTS engine says properly
+      // instead of spelling the units out letter by letter.
       enable_preprocessing: true,
     }),
     signal: AbortSignal.timeout(30_000),

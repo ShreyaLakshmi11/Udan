@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import Ring from "./Ring";
 import EquipmentIcon from "./EquipmentIcon";
 import MicButton, { type MicState } from "./MicButton";
@@ -33,15 +33,10 @@ export default function SessionScreen({
   auto,
   error,
   name,
-  mode,
-  onMic,
-  onRepeat,
-  onSkip,
-  onFinish,
-  onSay,
-  onToggleAuto,
-  onTimerToggle,
-  camera,
+  started,
+  needsTap,
+  onStart,
+  onRetry,
   micPaused,
 }: {
   state: SessionState;
@@ -60,18 +55,14 @@ export default function SessionScreen({
   auto: boolean;
   error: string | null;
   name: string;
-  mode: "voice" | "camera";
-  onMic: () => void;
-  onRepeat: () => void;
-  onSkip: () => void;
-  onFinish: () => void;
-  onSay: (text: string) => void;
-  onToggleAuto: () => void;
-  onTimerToggle: () => void;
-  camera: ReactNode;
+  /** False until she has given the one tap that opens the microphone. */
+  started: boolean;
+  /** The microphone needs a tap: it was paused, refused or it errored. */
+  needsTap: boolean;
+  onStart: () => void;
+  onRetry: () => void;
   micPaused: boolean;
 }) {
-  const [typed, setTyped] = useState("");
   const block = state.plan.blocks[state.block];
   const ex = block ? getExercise(block.exerciseId) : undefined;
 
@@ -84,38 +75,28 @@ export default function SessionScreen({
   const waitingForReady = !resting && !timerRunning;
 
   const label =
-    micPaused
-      ? "Mic paused. Tap to resume"
+    !started && !micPaused
+      ? "Tap the mic to start"
+      : micPaused
+      ? "Mic paused. Tap the mic to resume"
       : mic === "listening"
-        ? "Listening. Just talk."
+        ? resting
+          ? "Listening again when the set starts"
+          : "Listening. Just talk."
         : mic === "preparing"
-          ? "Preparing audio…"
+          ? "Getting your words"
           : mic === "thinking"
-            ? "Thinking…"
+            ? "Working out what you said"
             : mic === "speaking"
-              ? "Udan is speaking…"
+              ? "Udan is speaking"
               : resting
                 ? `Rest ${restLeft}s`
                 : auto
                   ? "Listening. Just talk."
                   : "Hands-free off";
 
-  function send() {
-    const text = typed.trim();
-    if (!text) return;
-    setTyped("");
-    onSay(text);
-  }
-
   if (!block || !ex) {
-    return (
-      <div>
-        <h1 className="screen-title">Session done</h1>
-        <button type="button" className="btn btn-primary" onClick={onFinish}>
-          Finish
-        </button>
-      </div>
-    );
+    return <h1 className="screen-title">Session done</h1>;
   }
 
   return (
@@ -128,9 +109,7 @@ export default function SessionScreen({
           <span className="counter">
             {state.block + 1}/{state.plan.blocks.length} · {doneSets}/{totalSets} sets
           </span>
-          <span className={`mode-chip${mode === "camera" ? " camera" : ""}`}>
-            {mode === "camera" ? "Camera" : "Voice only"}
-          </span>
+          <span className="mode-chip">Voice only</span>
         </div>
       </div>
 
@@ -147,7 +126,7 @@ export default function SessionScreen({
             </div>
           </div>
           <div className="equip" aria-hidden="true">
-            <EquipmentIcon equipment={ex.equipment} size={44} />
+            <EquipmentIcon equipment={ex.equipment} size={40} />
             <span className="equip-label">{ex.equipment === "none" ? "bodyweight" : ex.equipment}</span>
           </div>
         </div>
@@ -191,7 +170,7 @@ export default function SessionScreen({
             <div className="timer-main">
               <Ring
                 value={timerTotal > 0 ? timerLeft / timerTotal : 0}
-                size={64}
+                size={54}
                 stroke={4}
                 tone={timerRunning ? "accent" : "ok"}
               >
@@ -199,21 +178,14 @@ export default function SessionScreen({
               </Ring>
             </div>
             <div className="timer-side">
-              <button
-                type="button"
-                className={`ready-btn${timerRunning ? " on" : ""}`}
-                onClick={onTimerToggle}
-              >
-                {timerRunning ? "Pause timer" : "Say \u201cready\u201d"}
-              </button>
               <span className="timer-label">
-                {timerRunning ? "SET TIMER RUNNING" : "OR TAP HERE TO START THE SET"}
+                {timerRunning ? "SET TIMER RUNNING" : "SAY \u201cREADY\u201d TO START THE SET"}
               </span>
             </div>
           </div>
         )}
 
-        <div className="steps">
+        <div className="steps compact">
           <div className="step">
             <span className="step-k">SETUP</span>
             <span className="step-v">{ex.steps.setup}</span>
@@ -229,7 +201,29 @@ export default function SessionScreen({
         </div>
       </div>
 
-      {mode === "camera" && !resting && camera}
+      {/* The microphone is the product, so it gets the centre of the screen. */}
+      <div className={`voice-stage${resting ? " resting" : ""}`} data-state={mic}>
+        <MicButton
+          state={mic}
+          level={meter.level}
+          restPct={restPct}
+          onClick={onRetry}
+          disabled={!needsTap}
+          size="hero"
+        />
+        <div className="voice-label">
+          <span className={`voice-dot ${mic}`} aria-hidden="true" />
+          <span>{label}</span>
+        </div>
+        <LevelMeter info={meter} mic={mic} paused={micPaused} barsOnly />
+        {(micPaused || meter.silent) && (
+          <div className="voice-warn">
+            {micPaused
+              ? "The phone paused the mic. Tap the mic to bring it back."
+              : "The mic is open but hearing nothing. Check it is not covered."}
+          </div>
+        )}
+      </div>
 
       <div className="talk">
         {heard && (
@@ -250,75 +244,31 @@ export default function SessionScreen({
         )}
       </div>
 
-      <div className="mic-block">
-        <div className="mic-row">
-          <MicButton state={mic} level={meter.level} restPct={restPct} onClick={onMic} />
-          <div className="mic-side">
-            <div className="mic-label">{mic === "idle" && !resting ? <strong>{label}</strong> : label}</div>
-            <LevelMeter info={meter} mic={mic} paused={micPaused} />
-          </div>
-        </div>
-      </div>
-
       <div className="dock">
         <div className="listen-note">
-          {micPaused
-            ? "The phone paused the mic. One tap brings it back."
-            : mic === "speaking"
-              ? "Playing the coach"
-              : mic === "thinking" || mic === "preparing"
-                ? "Working on what you said"
-                : resting
-                  ? "Rest. It listens again when the set starts"
-                  : auto
-                    ? "Always listening. No tap needed."
-                    : "Tap the mic, then talk"}
+          {!started
+            ? "The session is voice only. One tap starts the microphone, then talk."
+            : needsTap
+              ? "The microphone needs a tap to come back. Everything else is voice."
+              : mic === "speaking"
+                ? "Playing the coach"
+                : mic === "thinking" || mic === "preparing"
+                  ? "Working on what you said"
+                  : resting
+                    ? "Rest. It listens again when the set starts"
+                    : "Always listening. No tap needed."}
         </div>
 
-        <div className="actions">
-          <button type="button" className="btn btn-ghost btn-small" onClick={onRepeat}>
-            Repeat
+        {!started && (
+          <button type="button" className="btn btn-primary" onClick={onStart}>
+            Start listening
           </button>
-          <button type="button" className="btn btn-ghost btn-small" onClick={onSkip}>
-            Skip
+        )}
+        {started && needsTap && (
+          <button type="button" className="btn btn-ghost" onClick={onRetry}>
+            Tap to restart the mic
           </button>
-          <button type="button" className="btn btn-ghost btn-small" onClick={onFinish}>
-            Finish
-          </button>
-        </div>
-
-        <div className="textrow">
-          <input
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") send();
-            }}
-            placeholder="Type: 10 reps, done"
-            aria-label="Type instead of speaking"
-          />
-          <button type="button" onClick={send} aria-label="Send">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M4 12h13M12 5l7 7-7 7"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-        </div>
-
-        <div className="toggles">
-          <button type="button" className="toggle" onClick={onToggleAuto}>
-            <span className={`switch${auto ? " on" : ""}`} aria-hidden="true" />
-            Hands-free {auto ? "on" : "off"}
-          </button>
-          <span className="toggle-static">
-            {doneSets} sets logged
-          </span>
-        </div>
+        )}
       </div>
     </div>
   );

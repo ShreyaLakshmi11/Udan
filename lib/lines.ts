@@ -33,6 +33,7 @@ export type LineKey =
   | "timeUp"
   | "startSet"
   | "greeting"
+  | "helloSession"
   | "loggedWeight"
   | "loggedReps"
   | "undone"
@@ -42,11 +43,69 @@ export type LineKey =
   | "timeLeft"
   | "askWeight"
   | "sameAgain"
-  | "adjusted"
-  | "partialRep"
-  | "rushing"
-  | "uneven"
-  | "notCounted";
+  | "adjusted";
+
+/**
+ * Mid-set lines. One clause each, said between reps rather than instead of
+ * them: a coach in the room does not give a speech at 70 kilos.
+ */
+export const MOTIVATION: Record<Lang, string[]> = {
+  en: [
+    "Two more. Stay tight.",
+    "Halfway.",
+    "Breathe out.",
+    "Good. Keep going.",
+    "Last two.",
+    "Same speed. No rush.",
+  ],
+  ta: [
+    "இன்னும் ரெண்டு. இறுக்கமா இருங்க.",
+    "பாதி ஆயிடுச்சு.",
+    "மூச்சு விடுங்க.",
+    "நல்லா இருக்கு. தொடருங்க.",
+    "கடைசி ரெண்டு.",
+    "வேகம் அவசியம் இல்ல.",
+  ],
+  hi: [
+    "Do aur. Tight rakho.",
+    "Aadha ho gaya.",
+    "Saans chhodo.",
+    "Achha ja raha hai.",
+    "Aakhri do.",
+    "Raftaar mat badhao.",
+  ],
+  te: [
+    "Inka rendu. Gattiga undandi.",
+    "Sagam aipoyindi.",
+    "Goota teesukondi.",
+    "Baagundi. Continue cheyandi.",
+    "Chivari rendu.",
+    "Vegam akkarledu.",
+  ],
+  kn: [
+    "Innu eradu. Gatti iri.",
+    "Ardha aaytu.",
+    "Usir eledu.",
+    "Chennagi ide. Munde saagisi.",
+    "Kone eradu.",
+    "Vega beda.",
+  ],
+  ml: [
+    "Ini randu. Muttichu nilkkuka.",
+    "Pakuthi aayi.",
+    "Shwasam edukkan.",
+    "Nannayi pokunnu.",
+    "Avasana randu.",
+    "Vegam venda.",
+  ],
+};
+
+/** One line that is never the one just said. */
+export function motivationLine(lang: Lang, avoid: string | null): string {
+  const pool = MOTIVATION[lang] ?? MOTIVATION.en;
+  const options = pool.filter((l) => l !== avoid);
+  return options[Math.floor(Math.random() * options.length)] ?? pool[0];
+}
 
 const EN: Record<LineKey, string> = {
   intro: '{title}. First up: {ex}. {sets} sets of {reps}. Say "ready" when you are set.',
@@ -66,6 +125,7 @@ const EN: Record<LineKey, string> = {
   timeUp: "Time's up. Tell me your reps.",
   startSet: "Timer started. Go.",
   greeting: "Hello {name}. Good to see you. Ready to train?",
+  helloSession: "{name}, {hello}. {title}. Say ready when you are set.",
   loggedWeight: "{weight} kilos, {reps} reps. Logged.",
   loggedReps: "{reps} reps. Logged.",
   undone: "Taken back. {set} of {sets} again.",
@@ -76,10 +136,6 @@ const EN: Record<LineKey, string> = {
   askWeight: "Last set was {weight} kilos.",
   sameAgain: "Same again. {weight} kilos, {reps} reps.",
   adjusted: "{weight} kilos now. {reps} reps.",
-  partialRep: "That one was half. All the way down.",
-  rushing: "Slow down. Control the way down.",
-  uneven: "Keep both sides even.",
-  notCounted: "Watching, but not counting this movement.",
 };
 
 const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
@@ -101,6 +157,7 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     timeUp: "டைம் முடிஞ்சது. ரெப் எண்ணை சொல்லுங்க.",
     startSet: "டைமர் ஆரம்பிச்சது. போங்க.",
     greeting: "வணக்கம் {name}. நல்லா இருக்கீங்களா? ட்ரெய்னிங் ரெடியா?",
+    helloSession: "{name}, {hello}. {title}. ரெடியா? 'ரெடி' சொல்லுங்க.",
     loggedWeight: "{weight} கிலோ, {reps} ரெப். லாக் ஆச்சு.",
     loggedReps: "{reps} ரெப். லாக் ஆச்சு.",
     undone: "வாபஸ் எடுத்துட்டேன். {set} வது செட், மறுபடியும்.",
@@ -111,10 +168,6 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     askWeight: "கடைசி செட் {weight} கிலோ.",
     sameAgain: "அதே தான். {weight} கிலோ, {reps} ரெப்.",
     adjusted: "இப்போ {weight} கிலோ. {reps} ரெப்.",
-    partialRep: "அது பாதி தான். கீழ வரைக்கும் போங்க.",
-    rushing: "கொஞ்சம் மெதுவா. கீழ இறக்கும்போது கட்டுப்பாட்டோட.",
-    uneven: "இரண்டு பக்கமும் சமமா வைங்க.",
-    notCounted: "பாக்குறேன், ஆனா இந்த மூவ்மென்ட் எண்ணல.",
   },
   hi: {
     intro: "{title}. Pehla exercise {ex}. {sets} set, {reps} rep. Ready ho?",
@@ -134,6 +187,7 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     timeUp: "Time ho gaya. Rep batao.",
     startSet: "Timer chalu. Chalo.",
     greeting: "Namaste {name}. Kaise ho? Training ready hai?",
+    helloSession: "{name}, {hello}. {title}. Taiyaar ho to 'ready' bolo.",
     loggedWeight: "{weight} kilo, {reps} rep. Log ho gaya.",
     loggedReps: "{reps} rep. Log ho gaya.",
     undone: "Wapas le liya. {set} set, phir se.",
@@ -144,10 +198,6 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     askWeight: "Pichla set {weight} kilo tha.",
     sameAgain: "Wahi. {weight} kilo, {reps} rep.",
     adjusted: "Ab {weight} kilo. {reps} rep.",
-    partialRep: "Woh aadha tha. Poora neeche jao.",
-    rushing: "Dheere. Neeche aaram se lao.",
-    uneven: "Dono side barabar rakho.",
-    notCounted: "Dekh raha hoon, par ye movement count nahi kar raha.",
   },
   te: {
     intro: "{title}. Modati exercise {ex}. {sets} set, {reps} rep. Ready aa?",
@@ -167,6 +217,7 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     timeUp: "Time aipoindi. Rep cheppandi.",
     startSet: "Timer start. Podayandi.",
     greeting: "Namaskaram {name}. Baagunnara? Training ready aa?",
+    helloSession: "{name}, {hello}. {title}. Ready aithey 'ready' cheppandi.",
     loggedWeight: "{weight} kilo, {reps} rep. Log ayyindi.",
     loggedReps: "{reps} rep. Log ayyindi.",
     undone: "Vennakki teesukunna. {set} set, malli.",
@@ -177,10 +228,6 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     askWeight: "Chivari set {weight} kilo.",
     sameAgain: "Adhe. {weight} kilo, {reps} rep.",
     adjusted: "Ippudu {weight} kilo. {reps} rep.",
-    partialRep: "Adi sagam. Kinda varaku vellandi.",
-    rushing: "Nidhanamga. Kindaki control tho digandi.",
-    uneven: "Rendu vaipulu samanga unchandi.",
-    notCounted: "Chustunnanu, kani ee movement count cheyyadam ledu.",
   },
   kn: {
     intro: "{title}. Modala exercise {ex}. {sets} set, {reps} rep. Ready na?",
@@ -200,6 +247,7 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     timeUp: "Time mugitu. Rep heli.",
     startSet: "Timer start. Hogi.",
     greeting: "Namaskara {name}. Chennagiddira? Training ready na?",
+    helloSession: "{name}, {hello}. {title}. Ready aadaga 'ready' heli.",
     loggedWeight: "{weight} kilo, {reps} rep. Log aaytu.",
     loggedReps: "{reps} rep. Log aaytu.",
     undone: "Hindakke tegedu konda. {set} set, matte.",
@@ -210,10 +258,6 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     askWeight: "Kade set {weight} kilo.",
     sameAgain: "Adhe. {weight} kilo, {reps} rep.",
     adjusted: "Iga {weight} kilo. {reps} rep.",
-    partialRep: "Adu ardha. Kelagina varegu hogi.",
-    rushing: "Nidhanavagi. Kelage niyantranadinda.",
-    uneven: "Eradu pakkavu samanagi ittu.",
-    notCounted: "Nodutiddene, adare ee movement count maduttilla.",
   },
   ml: {
     intro: "{title}. Aadya exercise {ex}. {sets} set, {reps} rep. Ready aano?",
@@ -233,6 +277,7 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     timeUp: "Time kazhinju. Rep parayuka.",
     startSet: "Timer start. Pokuka.",
     greeting: "നമസ്കാരം {name}. സുഖമാണോ? ട്രെയിനിംഗ് റെഡിയാണോ?",
+    helloSession: "{name}, {hello}. {title}. Ready aanenkil 'ready' parayu.",
     loggedWeight: "{weight} കിലോ, {reps} റെപ്. ലോഗ് ആയി.",
     loggedReps: "{reps} റെപ്. ലോഗ് ആയി.",
     undone: "തിരികെ എടുത്തു. {set} സെറ്റ്, വീണ്ടും.",
@@ -243,10 +288,6 @@ const SPOKEN: Record<SpokenLang, Record<LineKey, string>> = {
     askWeight: "കഴിഞ്ഞ സെറ്റ് {weight} കിലോ.",
     sameAgain: "അതേ. {weight} കിലോ, {reps} റെപ്.",
     adjusted: "ഇപ്പോൾ {weight} കിലോ. {reps} റെപ്.",
-    partialRep: "അത് പകുതി മാത്രം. താഴെ വരെ പോകൂ.",
-    rushing: "പതുക്കെ. താഴേക്ക് നിയന്ത്രണത്തോടെ.",
-    uneven: "രണ്ടു വശവും ഒരുപോലെ നിർത്തൂ.",
-    notCounted: "നോക്കുന്നുണ്ട്, പക്ഷേ ഈ ചലനം എണ്ണുന്നില്ല.",
   },
 };
 
@@ -367,3 +408,29 @@ export function spokenLangName(lang: Lang): string {
 }
 
 export const LANG_LIST = SPOKEN;
+
+
+/* ---------------------------------------------------------------- daypart --- */
+
+export type DayPart = "morning" | "afternoon" | "evening";
+
+/**
+ * How the coach says hello. The spoken table is the one that gets read aloud,
+ * so it is written the way a person greets someone, not translated word for
+ * word from English.
+ */
+export const DAYPART: Record<Lang, Record<DayPart, string>> = {
+  en: { morning: "good morning", afternoon: "good afternoon", evening: "good evening" },
+  ta: { morning: "காலை வணக்கம்", afternoon: "மதிய வணக்கம்", evening: "மாலை வணக்கம்" },
+  hi: { morning: "सुप्रभात", afternoon: "नमस्कार", evening: "शुभ संध्या" },
+  te: { morning: "శుభోదయం", afternoon: "శుభ మధ్యాహ్నం", evening: "శుభ సాయంత్రం" },
+  kn: { morning: "ಶುಭೋದಯ", afternoon: "ಶುಭ ಮಧ್ಯಾಹ್ನ", evening: "ಶುಭ ಸಂಜೆ" },
+  ml: { morning: "സുപ്രഭാതം", afternoon: "ശുഭ ഉച്ചയ്ക്ക്", evening: "ശുഭ സായാഹ്നം" },
+};
+
+export function dayPartAt(now = new Date()): DayPart {
+  const h = now.getHours();
+  if (h < 12) return "morning";
+  if (h < 17) return "afternoon";
+  return "evening";
+}

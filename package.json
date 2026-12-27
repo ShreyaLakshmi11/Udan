@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start -p 3000"
+    "start": "next start -p 3000",
+    "voices": "node scripts/audition-tts.mjs"
   },
   "dependencies": {
     "next": "15.5.31",

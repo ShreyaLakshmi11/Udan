@@ -1,15 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import CameraMode from "./CameraMode";
 import DoneScreen from "./DoneScreen";
 import HistoryScreen from "./HistoryScreen";
 import Logo from "./Logo";
 import { type Muscle } from "@/lib/muscles";
 import { planFromWeek, type WeekDay } from "@/lib/week";
 import { type MicState } from "./MicButton";
-import ModePicker, { type CoachMode } from "./ModePicker";
-import NameGate from "./NameGate";
+import LoginScreen from "./LoginScreen";
 import PlanScreen from "./PlanScreen";
 import SessionScreen from "./SessionScreen";
 import WorkoutsTab from "./WorkoutsTab";
@@ -19,19 +17,19 @@ import ProfileTab, { type ThemeChoice } from "./ProfileTab";
 import TabBar, { type Tab } from "./TabBar";
 import { getExercise, nameEn, nameIn } from "@/lib/exercises";
 import { DEFAULT_LANG, isLang, langFromCode, type Lang } from "@/lib/lang";
-import { line, type Line } from "@/lib/lines";
-import { speak, stopSpeaking, unlockAudio } from "@/lib/player";
+import { DAYPART, MOTIVATION, dayPartAt, line, motivationLine, type Line } from "@/lib/lines";
+import { ack, prefetch, speak, stopSpeaking, unlockAudio } from "@/lib/player";
 import { extensionForMime } from "@/lib/recorder";
 import { AlwaysListener, type Clip, type MeterInfo } from "@/lib/listener";
 import { newSessionId, loadRemoteHistory, saveSessionRemote } from "@/lib/historyApi";
-import { loadHistory, saveSession } from "@/lib/storage";
+import { adoptLegacyHistory, loadHistory, saveSession } from "@/lib/storage";
 import { displayName, saveDisplayName } from "@/lib/device";
 import { DEFAULT_DIFFICULTY, isDifficulty, type Difficulty } from "@/lib/difficulty";
 import { localDay, pointsForSession, statsFrom, type GameInput } from "@/lib/gamify";
 import { toWav16kMono } from "@/lib/wav";
 import type { CoachResponse, HistoryEntry, SessionPlan, SessionState } from "@/lib/types";
 
-type Screen = Tab | "name" | "builtPlan" | "mode" | "session" | "done" | "history";
+type Screen = Tab | "name" | "builtPlan" | "session" | "done" | "history";
 
 const TABS: Tab[] = ["workouts", "plan", "progress", "profile"];
 const isTab = (s: Screen): s is Tab => (TABS as string[]).includes(s);
@@ -44,10 +42,9 @@ const ORDER: Record<Screen, number> = {
   progress: 3,
   profile: 4,
   builtPlan: 5,
-  mode: 6,
-  session: 7,
-  done: 8,
-  history: 9,
+  session: 6,
+  done: 7,
+  history: 8,
 };
 
 const LANG_KEY = "udan.lang.v1";
@@ -80,13 +77,11 @@ export default function UdanApp() {
   const [theme, setThemeState] = useState<ThemeChoice>("system");
   const [systemDark, setSystemDark] = useState(false);
   const [focus, setFocus] = useState<Muscle[]>([]);
-  const [simulate, setSimulate] = useState(false);
   const [keyConfigured, setKeyConfigured] = useState(true);
   const [lang, setLangState] = useState<Lang>(DEFAULT_LANG);
   const [goal, setGoal] = useState("");
   const [building, setBuilding] = useState(false);
   const [plan, setPlan] = useState<SessionPlan | null>(null);
-  const [mode, setMode] = useState<CoachMode>("voice");
   const [state, setState] = useState<SessionState | null>(null);
   const [finished, setFinished] = useState<SessionState | null>(null);
   const [mic, setMic] = useState<MicState>("idle");
@@ -108,6 +103,8 @@ export default function UdanApp() {
   const [langAuto, setLangAutoState] = useState(true);
   const [remoteGames, setRemoteGames] = useState<GameInput[] | null>(null);
   const [earned, setEarned] = useState(0);
+  /** The microphone only opens on her one tap, so this gates the session body. */
+  const [started, setStarted] = useState(false);
 
   const screen = view.screen;
   const viewRef = useRef(view);
@@ -126,18 +123,35 @@ export default function UdanApp() {
   const restTimerRef = useRef<number | null>(null);
   const setTimerRef = useRef<number | null>(null);
   const setEndRef = useRef<number>(0);
-  const cameraLoggedRef = useRef<string>("");
   const mountedRef = useRef(true);
-  const greetedRef = useRef(false);
   const confidentLangRef = useRef<Lang | null>(null);
   const meterAtRef = useRef(0);
+  // The mic listener is created once per session, so anything it calls is a
+  // closure from that first render. These refs carry the live timer values into
+  // it: without them "ready" read a timer that was still 0 and armed a paused
+  // clock instead of starting it.
+  const timerLeftRef = useRef(0);
+  const timerTotalRef = useRef(0);
+  const restLeftRef = useRef(0);
+  const timerRunningRef = useRef(false);
+  const clipHandlerRef = useRef<(clip: Clip) => void>(() => undefined);
+  /** How many times the mic has been brought back without asking her. */
+  const recoverRef = useRef(0);
+  /** The screen wake lock, so the phone cannot sleep mid-set. */
+  const wakeRef = useRef<WakeSentinel | null>(null);
+
+  useEffect(() => {
+    timerLeftRef.current = timerLeft;
+    timerTotalRef.current = timerTotal;
+    restLeftRef.current = restLeft;
+    timerRunningRef.current = timerRunning;
+  });
 
   /* ---------- boot ---------- */
 
   useEffect(() => {
     mountedRef.current = true;
     try {
-      setSimulate(new URLSearchParams(window.location.search).get("sim") === "1");
     } catch {
       /* no url */
     }
@@ -211,7 +225,13 @@ export default function UdanApp() {
       .then((d: { keyConfigured?: boolean }) => setKeyConfigured(Boolean(d.keyConfigured)))
       .catch(() => setKeyConfigured(true));
 
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && stateRef.current) void keepAwake();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
       mountedRef.current = false;
       if (restTimerRef.current) window.clearInterval(restTimerRef.current);
       if (setTimerRef.current) window.clearInterval(setTimerRef.current);
@@ -300,13 +320,16 @@ export default function UdanApp() {
    * the language it was last confident about instead of flip-flopping mid-set.
    */
   function adoptDetectedLanguage(code: string | undefined, confidence: number | null): Lang {
-    if (!autoLangRef.current) return langRef.current;
+    // The reply answers in the language of the sentence she just said. A
+    // single word ("ready", "next") used to fall through a confidence gate and
+    // come back in whatever language was pinned, which is how an English
+    // "ready" got a Tamil answer. Detection now wins whenever the recogniser
+    // returns a language at all; the pinned choice is only the fallback for
+    // the clips it cannot place.
+    void confidence;
     const detected = langFromCode(code);
-    if (!detected) return langRef.current;
-
-    const sure = confidence === null || confidence >= 0.4;
-    const chosen = sure ? detected : confidentLangRef.current ?? detected;
-    if (sure) confidentLangRef.current = detected;
+    const chosen = detected ?? langRef.current;
+    if (detected) confidentLangRef.current = detected;
     if (chosen !== langRef.current) setLang(chosen);
     return chosen;
   }
@@ -354,53 +377,61 @@ export default function UdanApp() {
     return micRef.current === "speaking" || micRef.current === "thinking" || micRef.current === "preparing";
   }
 
+  /* ---------- staying awake ---------- */
+
+  /**
+   * A phone that sleeps suspends the audio context, and a suspended context is
+   * the "tap to restart the mic" state. Hold the screen on for the session and
+   * take the lock back whenever the page comes forward again.
+   */
+  async function keepAwake(): Promise<void> {
+    if (typeof navigator === "undefined") return;
+    const wl = (navigator as unknown as { wakeLock?: WakeLockLike }).wakeLock;
+    if (!wl) return;
+    if (wakeRef.current) return;
+    try {
+      const sentinel = await wl.request("screen");
+      wakeRef.current = sentinel;
+      sentinel.addEventListener?.("release", () => {
+        if (wakeRef.current === sentinel) wakeRef.current = null;
+      });
+    } catch {
+      /* not allowed, or not supported: the session still works, it just dims */
+    }
+  }
+
+  function releaseAwake(): void {
+    const held = wakeRef.current;
+    wakeRef.current = null;
+    void held?.release?.().catch(() => undefined);
+  }
+
   /* ---------- voice out ---------- */
 
   async function say(spoken: string, lang?: Lang) {
     if (!spoken) return;
+    // Half duplex: the gate is shut while the coach is talking, so the mic can
+    // never transcribe the speaker it is listening to. It reopens the moment
+    // the audio ends, without touching the stream.
+    listenRef.current?.setMuted(true);
     changeMic("speaking");
     try {
       await speak(spoken, lang ?? langRef.current);
     } catch {
       if (mountedRef.current) setError("Voice unavailable. Check the Sarvam key and your connection.");
     } finally {
+      listenRef.current?.setMuted(false);
       if (mountedRef.current) changeMic("idle");
     }
   }
 
-  /**
-   * The hello. It is the one line that plays without her asking, so it never
-   * raises an error banner: if the browser blocks autoplay or the key is
-   * missing, it just stays quiet until the first tap.
-   */
-  async function greet(tries = 0): Promise<void> {
-    if (!profileName) return;
-    const l = line(langRef.current, "greeting", { name: profileName }, { name: profileName });
-    try {
-      await unlockAudio();
-      await speak(l.ta, langRef.current);
-    } catch {
-      if (tries > 0) return;
-      const retry = () => {
-        window.removeEventListener("pointerdown", retry);
-        void greet(tries + 1);
-      };
-      window.addEventListener("pointerdown", retry, { once: true });
-    }
-  }
-
-  useEffect(() => {
-    if (!profileName || !keyConfigured || greetedRef.current) return;
-    greetedRef.current = true;
-    void greet();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profileName, keyConfigured]);
-
+  /** The username is the way in and the key to this browser's history. */
   function saveName(next: string) {
     const clean = next.trim().slice(0, 24);
     saveDisplayName(clean);
+    adoptLegacyHistory();
     setProfileName(clean);
-    greetedRef.current = false;
+    setHistory(loadHistory());
     go("workouts");
   }
 
@@ -415,11 +446,13 @@ export default function UdanApp() {
     clearSetTimer();
     setTimerRef.current = window.setInterval(() => {
       const left = Math.max(0, Math.ceil((setEndRef.current - Date.now()) / 1000));
+      timerLeftRef.current = left;
       if (!mountedRef.current) return;
       setTimerLeft(left);
       if (left <= 0) {
         clearSetTimer();
         setTimerRunning(false);
+        timerRunningRef.current = false;
         const s = stateRef.current;
         if (!s || s.phase === "done") return;
         const block = s.plan.blocks[s.block];
@@ -453,6 +486,9 @@ export default function UdanApp() {
     setTimerTotal(secs);
     setTimerLeft(secs);
     setTimerRunning(false);
+    timerTotalRef.current = secs;
+    timerLeftRef.current = secs;
+    timerRunningRef.current = false;
   }
 
   function setEndRefNow(secs: number) {
@@ -464,25 +500,33 @@ export default function UdanApp() {
     clearSetTimer();
     setTimerRunning(false);
     setTimerLeft(left);
+    timerRunningRef.current = false;
+    timerLeftRef.current = left;
   }
 
   function resumeSetTimer() {
-    const left = timerLeft > 0 ? timerLeft : timerTotal;
+    // Already running: a second "ready" is a no-op, not a restart. Saying it
+    // twice used to put the clock back to full and burn the set.
+    if (timerRunningRef.current) return;
+    const left = timerLeftRef.current > 0 ? timerLeftRef.current : timerTotalRef.current;
     if (left <= 0) {
       beginSet();
       return;
     }
     setEndRefNow(left);
     setTimerRunning(true);
+    setTimerLeft(left);
+    timerRunningRef.current = true;
+    timerLeftRef.current = left;
     tickSetTimer();
   }
 
   function onTimerToggle() {
-    if (timerTotal === 0) {
+    if (timerTotalRef.current === 0) {
       beginSet();
       return;
     }
-    if (timerRunning) pauseSetTimer();
+    if (timerRunningRef.current) pauseSetTimer();
     else resumeSetTimer();
   }
 
@@ -493,16 +537,19 @@ export default function UdanApp() {
     setTimerRunning(false);
     setRestTotal(sec);
     setRestLeft(sec);
+    restLeftRef.current = sec;
     if (restTimerRef.current) window.clearInterval(restTimerRef.current);
     const end = Date.now() + sec * 1000;
 
     restTimerRef.current = window.setInterval(() => {
       const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      restLeftRef.current = left;
       if (!mountedRef.current) return;
       setRestLeft(left);
       if (left <= 0) {
         if (restTimerRef.current) window.clearInterval(restTimerRef.current);
         restTimerRef.current = null;
+        restLeftRef.current = 0;
         setRestTotal(0);
         void (async () => {
           if (next) {
@@ -524,8 +571,11 @@ export default function UdanApp() {
     clearSetTimer();
     setRestLeft(0);
     setRestTotal(0);
+    restLeftRef.current = 0;
     setTimerRunning(false);
+    timerRunningRef.current = false;
     void listenRef.current?.close();
+    releaseAwake();
     changeMic("idle");
     setFinished(finalState);
     setEarned(pointsForSession(finalState.log.length, finalState.difficulty ?? difficulty));
@@ -534,6 +584,41 @@ export default function UdanApp() {
     void saveSessionRemote(finalState, newSessionId(), langRef.current);
     go("done");
   }
+
+  /* ---------- motivating a running set ---------- */
+
+  /**
+   * Someone in the room, not a monologue: one short clause every 20 to 25
+   * seconds while the clock runs, never the same line twice running, and it
+   * keeps quiet the moment the coach is already speaking or listening to her.
+   */
+  useEffect(() => {
+    if (!started || !timerRunning || restLeft > 0 || screen !== "session") return;
+    let stop = false;
+    let last = "";
+    let handle = 0;
+
+    const tick = () => {
+      if (stop) return;
+      const busy = micRef.current === "speaking" || micRef.current === "thinking" || micRef.current === "preparing";
+      if (!busy) {
+        const lang = langRef.current;
+        const next = motivationLine(lang, last);
+        last = next;
+        void say(next);
+        // Get the following one ready while she finishes this rep.
+        prefetch(motivationLine(lang, next), lang);
+      }
+      handle = window.setTimeout(tick, 20_000 + Math.random() * 5_000);
+    };
+
+    handle = window.setTimeout(tick, 9_000 + Math.random() * 3_000);
+    return () => {
+      stop = true;
+      window.clearTimeout(handle);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [started, timerRunning, restLeft > 0, screen]);
 
   /* ---------- the coaching turn ---------- */
 
@@ -555,8 +640,8 @@ export default function UdanApp() {
           said: text,
           history: turnsRef.current,
           lang: askedIn,
-          timerLeft,
-          restLeft,
+          timerLeft: timerLeftRef.current,
+          restLeft: restLeftRef.current,
         }),
       });
       const data = (await res.json()) as CoachResponse & { error?: string };
@@ -570,9 +655,10 @@ export default function UdanApp() {
       if (data.timer === "resume") resumeSetTimer();
 
       // "start" during a rest ends the rest now and begins the next set.
-      if (restLeft > 0 && (data.turn.intent === "resume" || data.turn.intent === "log_set")) {
+      if (restLeftRef.current > 0 && (data.turn.intent === "resume" || data.turn.intent === "log_set")) {
         if (restTimerRef.current) window.clearInterval(restTimerRef.current);
         restTimerRef.current = null;
+        restLeftRef.current = 0;
         setRestTotal(0);
         setRestLeft(0);
         beginSet();
@@ -601,48 +687,11 @@ export default function UdanApp() {
     }
   }
 
-  /* ---------- camera form check ---------- */
-
-  /** The camera counts; the coach says the number, in her language. */
-  function onCameraReps(count: number) {
-    const s = stateRef.current;
-    if (!s) return;
-    const block = s.plan.blocks[s.block];
-    if (!block) return;
-    const key = `${s.block}-${s.set}`;
-    const target = Number(block.reps.match(/\d+/)?.[0] ?? 10);
-
-    // Counting aloud, one short number. Cached by the player after the first.
-    if (count > 0 && count <= 30 && micRef.current !== "speaking") void say(String(count));
-
-    // The camera feeds the same log path the voice uses, once per set.
-    if (count >= target && cameraLoggedRef.current !== key) {
-      cameraLoggedRef.current = key;
-      void handleSaid(`${count} reps, done`);
-    }
-  }
-
-  function onCameraFault(kind: "partial" | "rushing" | "uneven") {
-    if (micRef.current === "thinking" || micRef.current === "preparing") return;
-    const key = kind === "partial" ? "partialRep" : kind === "rushing" ? "rushing" : "uneven";
-    const l = line(langRef.current, key);
-    setCoach(l);
-    void say(l.ta);
-  }
-
-  function onCameraUnavailable(reason: string) {
-    // Keep the panel mounted so the reason and the retry button stay on screen;
-    // the red bar carries the same words for anyone who scrolled past it.
-    setError(`Camera form check off: ${reason}. The voice coach keeps working.`);
-  }
-
-  function onCameraVoiceOnly() {
-    setMode("voice");
-    setError(null);
-    void startListening();
-  }
-
   /* ---------- listening ---------- */
+
+  useEffect(() => {
+    clipHandlerRef.current = (clip) => void handleClip(clip);
+  });
 
   async function handleClip(clip: Clip): Promise<void> {
     // Never transcribe our own voice coming back through the speaker, and never
@@ -660,13 +709,19 @@ export default function UdanApp() {
     }
 
     clipBusyRef.current = true;
+    // She stopped talking; answer with a tick immediately, so the turn never
+    // opens with silence while the clip uploads.
+    ack();
     try {
       changeMic("preparing");
       const converted = await toWav16kMono(clip.blob);
 
       const form = new FormData();
       form.append("audio", converted.blob, `clip.${extensionForMime(converted.mime)}`);
-      form.append("lang", autoLangRef.current ? "auto" : langRef.current);
+      // Always let the recogniser detect: it returns the transcript and the
+      // language together, and that is what makes "ready" in English act like
+      // English even if a language was pinned earlier.
+      form.append("lang", "auto");
 
       const res = await fetch("/api/stt", { method: "POST", body: form });
       const data = (await res.json()) as {
@@ -729,6 +784,14 @@ export default function UdanApp() {
       listener.onState = (next, reason) => {
         if (!mountedRef.current) return;
         if (next === "paused") {
+          // Try to bring it back by ourselves first. A tap is the last resort,
+          // not the first response to a phone that dimmed its own screen.
+          const l = listenRef.current;
+          if (l && recoverRef.current < 2) {
+            recoverRef.current += 1;
+            window.setTimeout(() => void l.resumeIfSuspended(), 300 * recoverRef.current);
+            return;
+          }
           setMicPaused(true);
           changeMic("idle");
           setError(
@@ -737,15 +800,24 @@ export default function UdanApp() {
               : "The phone paused the mic while the screen was off. Tap the mic to resume.",
           );
         } else if (next === "listening") {
+          recoverRef.current = 0;
           setMicPaused(false);
+          setError(null);
           if (!micBusy()) changeMic("listening");
         } else if (next === "idle") {
           changeMic("idle");
         }
       };
-      listener.onClip = (clip) => void handleClip(clip);
+      listener.onClip = (clip) => clipHandlerRef.current(clip);
       listener.onError = (msg) => {
         if (mountedRef.current) setError(msg);
+      };
+      listener.onBarge = () => {
+        if (!mountedRef.current) return;
+        // She talked over the coach. Stop talking, and take her turn.
+        stopSpeaking();
+        listener.setMuted(false);
+        if (!micBusy()) changeMic("listening");
       };
       listenRef.current = listener;
     }
@@ -782,8 +854,20 @@ export default function UdanApp() {
     }
   }
 
-  async function startSession(chosen: CoachMode) {
+  /** The line she hears first: her name, the time of day, the session waiting. */
+  function greetingLine(forPlan: SessionPlan): Line {
+    const part = dayPartAt();
+    const vars = { name: profileName, hello: DAYPART.en[part], title: forPlan.title_en };
+    // Always English: it is the front door. The turns after it follow what she
+    // says, never this line.
+    return line("en", "helloSession", vars, vars);
+  }
+
+  async function startSession() {
     if (!plan) return;
+    // Fetch the greeting now, while she is still reading the plan, so the tap
+    // is followed by a voice and not by a spinner.
+    prefetch(greetingLine(plan).ta, "en");
     const initial: SessionState = {
       plan,
       difficulty,
@@ -794,7 +878,6 @@ export default function UdanApp() {
       swaps: [],
       startedAt: new Date().toISOString(),
     };
-    setMode(chosen);
     turnsRef.current = [];
     setSession(initial);
     setCoach(null);
@@ -807,27 +890,45 @@ export default function UdanApp() {
     setTimerTotal(0);
     setTimerLeft(0);
     setTimerRunning(false);
-    cameraLoggedRef.current = "";
+    setStarted(false);
     go("session");
+  }
 
-    // Both of these have to start inside the tap: iOS only shows the mic prompt
-    // and only allows sound from a real gesture, and a permission dialog that
-    // appears mid-set is a dialog that eats her "ready".
+  /**
+   * The one tap in the whole session. Inside the gesture: unlock audio, open
+   * the mic, greet her, arm the first set.
+   */
+  async function beginVoice() {
+    const s = stateRef.current;
+    if (!s || started) return;
+    setStarted(true);
+    // Unlock on its own element, so it cannot cut the greeting short.
     void unlockAudio();
     const opening = startListening({ quiet: true });
 
-    const first = plan.blocks[0];
-    const ex = getExercise(first.exerciseId);
-    const intro = line(
-      langRef.current,
-      "intro",
-      { title: plan.title_spoken, ex: ex ? nameIn(ex, langRef.current) : "", sets: first.sets, reps: first.reps },
-      { title: plan.title_en, ex: ex ? nameEn(ex) : "", sets: first.sets, reps: first.reps },
-    );
+    void keepAwake();
+    recoverRef.current = 0;
+
+    // She gets greeted, by name, before she says anything. The audio was
+    // fetched when the session screen opened, so it starts on this tick.
+    const intro = greetingLine(s.plan);
     setCoach(intro);
+    setReplyLang("en");
+    prefetch(intro.ta, "en");
+    await say(intro.ta, "en");
     await opening.catch(() => undefined);
-    await say(intro.ta);
     beginSet();
+    // The lines a set actually needs are known now, so fetch them while she is
+    // still getting under the bar: the first "ready" should not wait on a round
+    // trip after the coach has already decided what to say.
+    // Only the lines with no blanks in them: a prefetched line that fills in a
+    // name or a number would never match the real one, and the call is wasted.
+    for (const key of ["resumed", "timeUp", "sessionDone", "finish"] as const) {
+      prefetch(line(langRef.current, key).ta, langRef.current);
+    }
+    for (const l of MOTIVATION[langRef.current] ?? MOTIVATION.en.slice(0, 2)) {
+      prefetch(l, langRef.current);
+    }
     if (autoRef.current) void startListening();
   }
 
@@ -855,59 +956,7 @@ export default function UdanApp() {
     listener.forceCapture();
   }
 
-  async function quickAction(action: "skip" | "finish") {
-    const current = stateRef.current;
-    if (!current) return;
-    if (listenRef.current?.isCapturing) {
-      listenRef.current.flush();
-      await new Promise((r) => window.setTimeout(r, 250));
-    }
-    changeMic("thinking");
-    setError(null);
-    try {
-      const res = await fetch("/api/coach", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ state: current, said: "", action, lang: langRef.current }),
-      });
-      const data = (await res.json()) as CoachResponse & { error?: string };
-      if (!res.ok) throw new Error(data.error || "The coach did not answer");
-      setSession(data.state);
-      setCoach({ en: data.turn.reply_en, ta: data.turn.reply_spoken });
-      turnsRef.current = [...turnsRef.current, { said: action, reply: data.turn.reply_en }].slice(-8);
-      const spokenIn = data.lang_used ?? langRef.current;
-      setReplyLang(spokenIn);
-      await say(data.turn.reply_spoken, spokenIn);
-      if (data.state.phase === "done") {
-        finishUp(data.state);
-        return;
-      }
-      if (data.restSec > 0) {
-        startRest(data.restSec, data.next);
-        return;
-      }
-      beginSet();
-      if (autoRef.current) void startListening();
-    } catch (err) {
-      changeMic("idle");
-      setError(err instanceof Error ? err.message : "That did not work.");
-    }
-  }
-
-  function onRepeat() {
-    if (listenRef.current?.isCapturing) {
-      listenRef.current.flush();
-      changeMic("idle");
-    }
-    if (coach) void say(coach.ta);
-  }
-
-  function onToggleAuto() {
-    const next = !autoRef.current;
-    autoRef.current = next;
-    setAuto(next);
-    if (!next && listenRef.current?.isCapturing) listenRef.current.flush();
-  }
+  /* Voice is the only input: skip, repeat and finish all arrive as speech. */
 
   function openHistory(from: "setup" | "done") {
     setHistoryFrom(from);
@@ -917,7 +966,7 @@ export default function UdanApp() {
   /** Start a day straight from the week, without a model call. */
   function startDay(day: WeekDay) {
     setPlan(planFromWeek(day, difficulty, focus));
-    go("mode");
+    go("builtPlan");
   }
 
   function onNewSession() {
@@ -931,8 +980,6 @@ export default function UdanApp() {
       setTimerTotal(0);
       setTimerLeft(0);
       setTimerRunning(false);
-      setMode("voice");
-      cameraLoggedRef.current = "";
     });
   }
 
@@ -952,7 +999,6 @@ export default function UdanApp() {
       data-mic={mic}
       data-screen={screen}
       data-lang={lang}
-      data-mode={mode}
       data-full={isTab(screen) ? "false" : "true"}
     >
       <header className="topbar">
@@ -992,16 +1038,14 @@ export default function UdanApp() {
           </button>
           {screen !== "name" && (
             <button type="button" className="profile-chip" onClick={() => go("profile")}>
-              {profileName || "Add name"}
+              {profileName || "Sign in"}
             </button>
           )}
         </div>
       </header>
 
       <div className={`screen ${view.phase}`} data-dir={view.dir} key={screen}>
-        {screen === "name" && (
-          <NameGate initial={profileName} onSave={saveName} onSkip={() => go("workouts")} />
-        )}
+        {screen === "name" && <LoginScreen initial={profileName} onEnter={saveName} />}
 
         {screen === "workouts" && (
           <WorkoutsTab
@@ -1048,18 +1092,9 @@ export default function UdanApp() {
         {screen === "builtPlan" && plan && (
           <PlanScreen
             plan={plan}
-            onStart={() => go("mode")}
+            onStart={() => void startSession()}
             onAgain={() => void build()}
             building={building}
-          />
-        )}
-
-        {screen === "mode" && plan && (
-          <ModePicker
-            plan={plan}
-            name={profileName}
-            onPick={(m) => void startSession(m)}
-            onBack={() => go(plan.id.startsWith("week_") ? "plan" : "builtPlan")}
           />
         )}
 
@@ -1080,29 +1115,11 @@ export default function UdanApp() {
             auto={auto}
             error={error}
             name={profileName}
-            mode={mode}
-            onMic={onMic}
-            onRepeat={onRepeat}
-            onSkip={() => void quickAction("skip")}
-            onFinish={() => void quickAction("finish")}
-            onSay={(text) => void handleSaid(text)}
-            onToggleAuto={onToggleAuto}
-            onTimerToggle={onTimerToggle}
+            started={started}
+            needsTap={started && (micPaused || mic === "idle" || mic === "error")}
+            onStart={() => void beginVoice()}
+            onRetry={() => void startListening()}
             micPaused={micPaused}
-            camera={
-              state.plan.blocks[state.block] && getExercise(state.plan.blocks[state.block].exerciseId) ? (
-                <CameraMode
-                  key={`${state.block}-${state.set}`}
-                  pattern={getExercise(state.plan.blocks[state.block].exerciseId)!.pattern}
-                  targetReps={Number(state.plan.blocks[state.block].reps.match(/\d+/)?.[0] ?? 10)}
-                  onRep={onCameraReps}
-                  onFault={onCameraFault}
-                  onUnavailable={onCameraUnavailable}
-                  onVoiceOnly={onCameraVoiceOnly}
-                  simulate={simulate}
-                />
-              ) : null
-            }
           />
         )}
 
@@ -1125,4 +1142,15 @@ export default function UdanApp() {
       {isTab(screen) && <TabBar value={screen} onChange={(t) => go(t)} />}
     </main>
   );
+}
+
+/* Wake Lock is not in every TypeScript DOM lib yet, and the session must not
+   depend on the version of the types that happens to be installed. */
+interface WakeSentinel {
+  release: () => Promise<void>;
+  addEventListener?: (type: "release", listener: () => void) => void;
+}
+
+interface WakeLockLike {
+  request: (type: "screen") => Promise<WakeSentinel>;
 }

@@ -4,9 +4,9 @@ import type { CSSProperties } from "react";
 
 export type MicState = "idle" | "listening" | "preparing" | "thinking" | "speaking" | "error";
 
-function MicIcon() {
+function MicIcon({ size = 34 }: { size?: number }) {
   return (
-    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <rect x="9" y="2.5" width="6" height="11" rx="3" fill="currentColor" />
       <path
         d="M5.5 11a6.5 6.5 0 0 0 13 0"
@@ -19,51 +19,59 @@ function MicIcon() {
   );
 }
 
-function StopIcon() {
-  return (
-    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor" />
-    </svg>
-  );
-}
-
+/**
+ * The microphone, in two sizes.
+ *
+ * `hero` is the one on the session screen: the biggest object on the page, so
+ * it is obvious what you talk to. It carries the state in its shape as well as
+ * its colour - a slow breath when it is waiting, a ring that moves with the
+ * actual input level while it listens, a turning dashed ring while it thinks,
+ * and animated bars while the coach speaks. Nothing moves for decoration.
+ *
+ * `compact` is the original 46px control, kept for any screen that needs the
+ * mic in a corner.
+ */
 export default function MicButton({
   state,
   level,
   restPct,
   onClick,
   disabled,
+  size = "compact",
 }: {
   state: MicState;
   level: number;
   restPct: number;
   onClick: () => void;
   disabled?: boolean;
+  size?: "compact" | "hero";
 }) {
+  const hero = size === "hero";
+  const lvl = Math.max(0, Math.min(1, level));
   const pct = Math.round(
     Math.max(0, Math.min(100, restPct > 0 ? restPct : state === "listening" ? level * 100 : 0)),
   );
+  const busy = state === "thinking" || state === "preparing";
 
   return (
-    <div className="mic-shell" style={{ "--pct": `${pct}%` } as CSSProperties}>
-      <div className="mic-ring" aria-hidden="true" />
-      {state === "listening" && (
-        <span
-          className="level-ring"
-          aria-hidden="true"
-          style={
-            {
-              transform: `scale(${(1 + Math.min(0.55, level * 0.6)).toFixed(3)})`,
-              opacity: 0.2 + Math.min(0.7, level * 1.1),
-            } as CSSProperties
-          }
-        />
+    <div
+      className={`mic-shell${hero ? " hero" : ""} mic-${state}`}
+      style={{ "--pct": `${pct}%`, "--lvl": lvl.toFixed(3) } as CSSProperties}
+    >
+      {hero && <span className="mic-halo" aria-hidden="true" />}
+      {hero && restPct > 0 && <span className="mic-rest-ring" aria-hidden="true" />}
+      {hero && state === "listening" && (
+        <>
+          <span className="mic-live-ring near" aria-hidden="true" />
+          <span className="mic-live-ring far" aria-hidden="true" />
+        </>
       )}
+      <div className="mic-ring" aria-hidden="true" />
       <button
         type="button"
-        className={`mic-btn ${state}${state === "idle" ? " idle-pulse" : ""}`}
+        className={`mic-btn ${state}${hero ? " hero" : ""}${state === "idle" ? " idle-pulse" : ""}`}
         style={
-          state === "listening"
+          state === "listening" && !hero
             ? ({ transform: `scale(${(1 + Math.min(0.12, level * 0.12)).toFixed(3)})` } as CSSProperties)
             : undefined
         }
@@ -71,20 +79,18 @@ export default function MicButton({
         disabled={disabled}
         aria-label={state === "listening" ? "Stop listening" : "Start listening"}
       >
-        {state === "thinking" || state === "preparing" ? (
+        {busy ? (
           <div className="spinner" aria-hidden="true" />
         ) : state === "speaking" ? (
-          <div className="bars" aria-hidden="true">
+          <div className={`bars${hero ? " hero-bars" : ""}`} aria-hidden="true">
             <i />
             <i />
             <i />
             <i />
             <i />
           </div>
-        ) : state === "listening" ? (
-          <StopIcon />
         ) : (
-          <MicIcon />
+          <MicIcon size={hero ? 46 : 34} />
         )}
       </button>
     </div>

@@ -1080,100 +1080,6 @@ path.body-part.on {
   color: var(--muted);
 }
 
-/* ============================================================== mode picker === */
-
-.mode-list {
-  display: grid;
-  gap: 10px;
-  margin: 14px 0;
-}
-
-.mode-card {
-  display: grid;
-  grid-template-columns: 40px 1fr 22px;
-  align-items: start;
-  gap: 12px;
-  width: 100%;
-  padding: 14px;
-  border-radius: var(--radius);
-  border: 1px solid var(--hair);
-  background: var(--card);
-  text-align: left;
-}
-
-.mode-card.on {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.mode-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--ink-2);
-}
-
-.mode-card.on .mode-icon {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-
-.mode-main {
-  display: block;
-  min-width: 0;
-}
-
-.mode-name {
-  display: block;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.mode-desc {
-  display: block;
-  margin-top: 3px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--muted);
-}
-
-.mode-needs {
-  display: block;
-  margin-top: 6px;
-  font-size: 11.5px;
-  color: var(--muted-2);
-}
-
-.mode-tick {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 1.5px solid var(--hair-2);
-  margin-top: 2px;
-}
-
-.mode-card.on .mode-tick {
-  border-color: var(--accent);
-  background: var(--accent);
-  box-shadow: inset 0 0 0 4px var(--card);
-}
-
-.mode-note {
-  margin: 0 0 16px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--surface);
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--ink-2);
-}
-
-/* =================================================================== name === */
-
 .name-screen {
   padding-top: 40px;
 }
@@ -1182,6 +1088,18 @@ path.body-part.on {
   font-size: 12px;
   color: var(--muted);
   margin-bottom: 8px;
+}
+
+.login {
+  padding-top: 6px;
+}
+
+.login-kicker {
+  margin-bottom: 12px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 .name-title {
@@ -1596,6 +1514,188 @@ path.body-part.on {
   color: var(--muted);
 }
 
+/* ---- the centred microphone: the signature of the session screen ---- */
+.voice-stage {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 2px 0 0;
+}
+
+.mic-shell.hero {
+  width: 172px;
+  height: 172px;
+  margin: 2px 0 -2px;
+}
+
+.mic-shell.hero .mic-ring {
+  inset: 27px;
+  border-color: var(--hair-2);
+}
+
+.mic-halo {
+  position: absolute;
+  inset: 16px;
+  border-radius: 50%;
+  border: 1px solid var(--hair-2);
+  animation: mic-breathe 4.6s ease-in-out infinite;
+}
+
+.mic-rest-ring {
+  position: absolute;
+  inset: 27px;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) var(--pct), transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+}
+
+.mic-live-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  pointer-events: none;
+  transition: transform 90ms linear, opacity 90ms linear;
+}
+
+.mic-live-ring.near {
+  inset: 27px;
+  transform: scale(calc(1 + var(--lvl) * 0.34));
+  opacity: calc(0.18 + var(--lvl) * 0.55);
+}
+
+.mic-live-ring.far {
+  inset: 8px;
+  border-width: 1px;
+  transform: scale(calc(1 + var(--lvl) * 0.46));
+  opacity: calc(0.05 + var(--lvl) * 0.26);
+}
+
+.mic-btn.hero {
+  width: 118px;
+  height: 118px;
+  box-shadow: 0 8px 26px rgba(17, 17, 17, 0.08);
+}
+
+.mic-btn.hero.listening {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+
+.mic-btn.hero.thinking,
+.mic-btn.hero.preparing {
+  background: var(--surface);
+  color: var(--muted);
+  border-color: var(--hair-2);
+}
+
+.mic-btn.hero.speaking {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+}
+
+.mic-thinking .mic-halo,
+.mic-preparing .mic-halo {
+  border-style: dashed;
+  border-color: var(--muted-2);
+  animation: mic-turn 7s linear infinite;
+}
+
+.mic-speaking .mic-halo {
+  animation: none;
+  opacity: 0.4;
+}
+
+.mic-listening .mic-halo {
+  animation: none;
+  opacity: 0;
+}
+
+.bars.hero-bars {
+  height: 34px;
+  gap: 5px;
+}
+
+.bars.hero-bars i {
+  width: 4px;
+  height: 12px;
+  animation: mic-talk 1s ease-in-out infinite;
+}
+
+.bars.hero-bars i:nth-child(1) { animation-delay: 0ms; }
+.bars.hero-bars i:nth-child(2) { animation-delay: 130ms; }
+.bars.hero-bars i:nth-child(3) { animation-delay: 260ms; }
+.bars.hero-bars i:nth-child(4) { animation-delay: 90ms; }
+.bars.hero-bars i:nth-child(5) { animation-delay: 200ms; }
+
+.voice-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-2);
+  text-align: center;
+}
+
+.voice-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted-2);
+  flex: none;
+}
+
+.voice-dot.listening,
+.voice-dot.speaking { background: var(--accent); }
+.voice-dot.thinking,
+.voice-dot.preparing { background: var(--muted); }
+
+.voice-stage .meter { width: 190px; }
+.voice-stage .meter-bars { height: 10px; }
+
+.voice-warn {
+  max-width: 250px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--red);
+  text-align: center;
+}
+
+@keyframes mic-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.06); opacity: 0.35; }
+}
+
+@keyframes mic-turn {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes mic-talk {
+  0%, 100% { height: 10px; }
+  50% { height: 30px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-halo,
+  .bars.hero-bars i { animation: none; }
+}
+
+/* a tighter card, so the mic and the transcript share one screen */
+.steps.compact {
+  gap: 5px;
+  margin-top: 12px;
+  padding-top: 11px;
+}
+
+.steps.compact .step-v {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 /* conversation */
 .talk {
   display: grid;
@@ -1911,134 +2011,6 @@ path.body-part.on {
   color: var(--accent);
 }
 
-/* ================================================================ camera === */
-
-.camera {
-  border-radius: var(--radius);
-  border: 1px solid var(--hair);
-  overflow: hidden;
-  background: var(--surface);
-}
-
-.camera-frame {
-  position: relative;
-  aspect-ratio: 4 / 3;
-  background: #000;
-}
-
-.camera-video,
-.camera-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform: scaleX(-1);
-}
-
-.camera-badge {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.6);
-  color: #fff;
-  font-size: 11px;
-}
-
-.camera-hold {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.6);
-  color: #ff9f98;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.camera-loading {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  text-align: center;
-  color: #fff;
-  font-size: 12.5px;
-  background: rgba(0, 0, 0, 0.55);
-}
-
-.camera-checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 10px 0;
-}
-
-.camera-check {
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: var(--card);
-  font-size: 10.5px;
-  color: var(--muted);
-}
-
-.camera-check.ok {
-  color: var(--accent);
-}
-
-.camera-check.bad {
-  color: var(--red);
-}
-
-.camera-foot {
-  padding: 8px 10px 10px;
-}
-
-.camera-hint {
-  font-size: 12px;
-  color: var(--ink-2);
-}
-
-.camera-fallback {
-  display: grid;
-  gap: 6px;
-  padding: 14px;
-  border-radius: var(--radius);
-  background: var(--red-soft);
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
-.camera-fallback strong {
-  color: var(--ink);
-}
-
-.camera-reason {
-  font-size: 12.5px;
-  color: var(--red);
-}
-
-.camera-hint-line {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.camera-fallback-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.camera-fallback-actions .btn {
-  width: auto;
-  flex: 1;
-}
-
 /* ================================================================= charts === */
 
 .chart {
@@ -2168,70 +2140,4 @@ path.body-part.on {
   font-weight: 600;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
-}
-
-/* --------------------------------------------------------------- camera --- */
-
-.rep-hud {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  display: grid;
-  gap: 2px;
-  padding: 8px 14px;
-  border-radius: 14px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  backdrop-filter: blur(6px);
-}
-
-.rep-count {
-  font-family: var(--display);
-  font-size: 34px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-}
-
-.rep-meta {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.75);
-}
-
-.rep-phase {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.rep-phase.down {
-  background: rgba(10, 132, 255, 0.9);
-}
-
-.camera-sim {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.camera-note {
-  padding: 0 10px 12px;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--muted);
 }

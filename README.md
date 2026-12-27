@@ -11,8 +11,6 @@ swaps the movement when something hurts, and saves the session so the next one i
 - **A timer per set.** It counts the set, pauses when you say stop, and the next exercise is one word away.
 - **How to do it.** Every exercise card shows the setup, the movement and the one mistake to avoid.
 - **Equipment pictures.** Drawn as inline SVG, one per equipment type, so they load instantly and work offline.
-- **Optional camera form check.** Off by default. Turn it on during a session and the phone watches your form
-  with MediaPipe Pose, counts reps, and the coach says the correction out loud. No server, no key, no cost.
 
 **The screen is in English. The voice is in the language she picked.** Every line the coach says exists
 twice, in one place: `en` for the screen, and the spoken version for the speaker. Nothing non-English is
@@ -75,8 +73,9 @@ The header shows a green **Sarvam ready** pill when the server can see the key. 
 the file is missing, the name is wrong, or the dev server was already running before you created it
 (stop it with `Ctrl+C` and run `npm run dev` again).
 
-Without a key the app still opens, still builds a plan and still steps through the session by button or
-typed text. Only the voice is off. That is deliberate, so the UI can be checked before the key is in.
+Without a key the app still opens and still builds a plan (the local plan builder needs no key), but the
+session itself is voice, so there is nothing to click through until the key is in. That is deliberate: the
+product is the microphone.
 
 ---
 
@@ -105,6 +104,13 @@ Every Sarvam call is in that file:
 
 - `transcribeAudio(blob)` — speech to text (Saaras)
 - `synthesizeSpeech(text)` — text to speech (Bulbul)
+- `synthesizeSpeech()` — Bulbul, WAV at 22050 Hz, pace 1.08, preprocessing on so "60 kg" is read as words
+
+**Choosing the voice.** `npm run voices` writes the three lines a workout actually says into
+`voice-samples/`, once per candidate speaker. Play them, pick the one that sounds like a person coaching
+you, then set `SARVAM_TTS_SPEAKER=<name>` in `.env.local` and in Vercel. Pace is `SARVAM_TTS_PACE`
+(default 1.08); raise it if the coach still drags, lower it if it sounds rushed.
+
 - `chat()` / `chatJson()` — the 105B chat models
 - `parseJsonLoose()` — pulls the JSON object out of a model reply
 
@@ -116,7 +122,7 @@ export const MODELS = {
   sttMode: "translate",             // Tamil speech -> English text for the screen.
                                     // Use "transcribe" to keep her words in Tamil script.
   tts: "bulbul:v3",
-  ttsSpeaker: "ishita",             // Tamil female voice. Try "ratan" for a male coach.
+  ttsSpeaker: "ishita",             // fallback voice; lib/lang.ts picks per language
   chat: "sarvam-105b-conversations",
   chatPlan: "sarvam-105b",
   language: "ta-IN",
@@ -160,10 +166,9 @@ app/
   api/health/route.ts      is the key visible to the server? is a database there?
 components/
   UdanApp.tsx              the whole flow: setup -> plan -> session -> done
-  SetupScreen.tsx          goal, by voice or typing
+  NameGate.tsx             the first screen: a name, nothing else
   LangPicker.tsx           the voice language chips
   EquipmentIcon.tsx        the five equipment drawings (inline SVG)
-  CameraMode.tsx           the optional camera panel: video, skeleton, rep count
   PlanScreen.tsx           the plan, before you start
   SessionScreen.tsx        current exercise, mic, rest timer
   DoneScreen.tsx           summary, saved to history
@@ -172,8 +177,6 @@ components/
   VoiceInput.tsx           small mic for the goal field
 lib/
   sarvam.ts                every Sarvam call  <-- the file to change
-  pose.ts                  MediaPipe loader (camera mode only)
-  formChecks.ts            the camera's geometry: angles, rep counting, issue debounce
   lang.ts                  the languages Udan can speak, voices and codes
   lines.ts                 every canned line, English + every spoken language
   wav.ts                   phone recording -> 16 kHz mono WAV
@@ -215,9 +218,11 @@ Three decisions worth knowing:
 | "finish" / "next exercise" | Moves to the next exercise |
 | "why" / "how do I do this" | Explains the position and the mistake to avoid |
 | "my back hurts" | Stops that movement and swaps in a safe one |
-| "end workout" | Ends the session (the Finish button does the same) |
+| "end workout" | Ends the session |
 
-Every one of these also works from the buttons and the text box, because a mic can fail in a gym.
+The session screen has no buttons, no text box and no tap targets: it is state on screen and speech in.
+The single tap in the whole session is **Start listening**, which the browser requires before it will open
+the microphone, plus the same button again if the mic is refused or the phone pauses it.
 
 ## 7. Demo script (what to record)
 
@@ -228,32 +233,14 @@ Every one of these also works from the buttons and the text box, because a mic c
 3. Finish a set and say *"பத்து ரெப்"* → the reps are logged, the rest timer starts, and it calls the next set.
 4. Ask *"இது எதுக்கு?"* → it explains why that exercise is in today's plan.
 5. Say *"முதுகு வலிக்குது"* → it stops that movement and swaps in a safe one.
-6. Tap **முடி** → the summary, saved for next time.
+6. Say **முடி** ("finish") → the summary, saved for next time.
 
 The screen is the fallback, the voice is the product: after you say *"ரெடி"* you should not have to
 touch the phone again until the session ends.
 
 ---
 
-## 8. The camera form check (optional)
-
-Off by default, switched on with the **Camera** toggle during a session.
-
-- Pose estimation runs in the browser: MediaPipe Pose Landmarker, loaded on demand from a CDN only when you
-  turn the camera on, so the voice-only session stays light. It tries the GPU first and falls back to the CPU
-  delegate, which is what most Android browsers end up using.
-- The skeleton is drawn on a canvas over the video. Reps are counted from the joint that defines the
-  movement: knee angle for a squat, wrist height for a press or a pull, torso angle for a hinge.
-- Checks are specific and few: knee tracking and depth on a squat, elbow flare and wrist stacking on a press,
-  hip sag on a plank, back rounding on a hinge, elbow drift on a curl. A fault has to stay visible for
-  about 0.7 seconds before it is spoken, and the same fault is not repeated for nine seconds.
-- It only feeds the same log path the voice uses, once per set, so the camera and the microphone can never
-  both log the same set.
-- If the camera is refused or the model will not load, it says so once and the voice session carries on.
-
-Nothing here touches the server, the key, or the Sarvam bill.
-
-## 9. If something goes wrong
+## 8. If something goes wrong
 
 | What you see | What it means |
 | --- | --- |
@@ -273,7 +260,7 @@ Nothing here touches the server, the key, or the Sarvam bill.
 
 ---
 
-## 10. Limits
+## 9. Limits
 
 - The set timer is a pace guide, not a rep counter. It estimates from the target reps (4 seconds each,
   or the seconds written in the plan) and it never decides anything about your session.
@@ -308,7 +295,7 @@ starts its own count; treat 400 as a soft ceiling, not a hard bill.
 
 ---
 
-## 11. History in Postgres (optional, and worth it)
+## 10. History in Postgres (optional, and worth it)
 
 Session history is the one thing a judge can click after the demo. It is stored in Postgres when a
 database is configured, and in the browser when it is not. Nothing else in the app changes either way.
@@ -373,20 +360,20 @@ wrong, and none of them touch the Sarvam counter: database calls are not voice c
 
 ---
 
-## 12. Language: auto-detect first, picker as override
+## 11. Language: the reply follows what she said
 
-The "Auto" chip is selected by default. With it on, the clip goes to Sarvam with
-`language_code=unknown`, which is Sarvam's own auto-detect mode; the response carries the language it heard
-(`language_code`) and how sure it is (`language_probability`). Udan then switches the coach voice and the
-spoken lines to that language for the rest of the session and remembers it for the next one.
+Every clip goes to Sarvam with `language_code=unknown`, which is Sarvam's own auto-detect mode. The
+response carries the language it heard (`language_code`) and how sure it is (`language_probability`), and
+Udan answers in that language: the spoken line, the coach voice, the whole turn.
 
-- If the confidence is below 0.5, or the language is not one of the five voices in `lib/lang.ts`, Udan stays
-  in Tamil and says nothing about it on screen. No error, no fuss.
-- Tapping a language chip turns auto off for good until she taps Auto again.
-- The transcript is still English on screen: the STT call runs in `translate` mode, so whatever she speaks
-  comes back in English regardless of the detected language.
+- This is per utterance, not per profile. An English "ready" gets an English "Timer running. Go." A Tamil
+  "ரெடி" gets the Tamil line, in the same session, one after the other.
+- The language chips are a fallback, not an override: a pinned language is what the coach uses for a clip
+  the recogniser cannot place. Tapping one never makes an English sentence come back in Tamil.
+- The transcript on screen stays English: the STT call runs in `translate` mode, so whatever she speaks
+  arrives in English regardless of the language she said it in.
 
-## 13. Points, streaks and levels
+## 12. Points, streaks and levels
 
 Everything is derived from the history that already exists, so points cannot drift from the sessions and
 nothing is awarded that she did not do. There is no separate score table.
@@ -415,10 +402,20 @@ from the browser copy (last 10 sessions), so the fallback still shows points.
 (`udan.name.v1`), shows in the header, greets her out loud on the next open ("Hello Shreya"), and
 signs the reward screen. No password, no email, no account.
 
-**One mode per session.** After the plan, a picker asks: **Voice only** or **Camera**. The session runs
-in that mode; they never run together. Camera mode states what it needs (propped-up phone, whole body
-in frame, decent light) and shows live checks for all three. If the camera cannot see her, it stops
-counting and says which check failed, and the voice keeps working.
+**Voice only, one tap in.** The plan goes straight into the session. One tap opens the microphone, and
+after that the screen is state, not controls: exercise, set, reps, the clock, what it heard, what it said,
+and the mic state. No Repeat, no Skip, no Finish, no text box. Skip, next, repeat, finish and every rep count
+arrive as speech.
+
+**It coaches through the set.** When she says "ready" the clock starts and the coach keeps talking: one
+short clause every 20 to 25 seconds, never the same line twice in a row, in her language ("two more, stay
+tight", "halfway", "breathe out"). It stops the moment it needs to listen, and the end of the rest gets a
+clear call before the next set.
+
+**It answers at once.** A clip that ends is acknowledged with a tick in the same frame, before anything is
+uploaded, so the turn never opens with dead air. Commands are parsed on the device and answered from a
+cache: no model call, no wait for a transcript to be interpreted. The lines a set needs are fetched while
+she is still getting under the bar.
 
 **Training level.** Beginner / Intermediate / Advanced on the setup screen, remembered per profile
 (`udan.difficulty.v1`). It changes the plan for real: sets, reps, rest and the kind of lift are scaled
