@@ -34,6 +34,8 @@ export interface PlanItem {
   exerciseId: string;
   sets: number;
   reps: string;
+  /** "reps" for a movement, "sec" for a hold. A plank is not 12 of anything. */
+  unit?: "reps" | "sec";
   restSec: number;
   load_en: string;
 }

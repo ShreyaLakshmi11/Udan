@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DoneScreen from "./DoneScreen";
 import HistoryScreen from "./HistoryScreen";
 import Logo from "./Logo";
@@ -14,15 +14,30 @@ import WorkoutsTab from "./WorkoutsTab";
 import PlanTab from "./PlanTab";
 import ProgressTab from "./ProgressTab";
 import ProfileTab, { type ThemeChoice } from "./ProfileTab";
+import DietTab from "./DietTab";
+import { buildWeek } from "@/lib/week";
 import TabBar, { type Tab } from "./TabBar";
 import { getExercise, nameEn, nameIn } from "@/lib/exercises";
 import { DEFAULT_LANG, isLang, langFromCode, type Lang } from "@/lib/lang";
 import { DAYPART, MOTIVATION, dayPartAt, line, motivationLine, type Line } from "@/lib/lines";
+import { answerDiet, answerPlan, answerProfile, answerProgress, trainingTypeForFocus } from "@/lib/tabVoice";
 import { ack, prefetch, speak, stopSpeaking, unlockAudio } from "@/lib/player";
 import { extensionForMime } from "@/lib/recorder";
 import { AlwaysListener, type Clip, type MeterInfo } from "@/lib/listener";
 import { newSessionId, loadRemoteHistory, saveSessionRemote } from "@/lib/historyApi";
-import { adoptLegacyHistory, loadHistory, saveSession } from "@/lib/storage";
+import { adoptLegacyHistory, loadDietPrefs, loadHistory, saveDietPrefs, saveSession } from "@/lib/storage";
+import {
+  dismissNudge,
+  emptyToday,
+  loadToday,
+  markDone,
+  markSets,
+  markStarted,
+  nudgeDue,
+  todayPlan,
+  totalSets,
+  type TodayState,
+} from "@/lib/today";
 import { displayName, saveDisplayName } from "@/lib/device";
 import { DEFAULT_DIFFICULTY, isDifficulty, type Difficulty } from "@/lib/difficulty";
 import { localDay, pointsForSession, statsFrom, type GameInput } from "@/lib/gamify";
@@ -31,7 +46,7 @@ import type { CoachResponse, HistoryEntry, SessionPlan, SessionState } from "@/l
 
 type Screen = Tab | "name" | "builtPlan" | "session" | "done" | "history";
 
-const TABS: Tab[] = ["workouts", "plan", "progress", "profile"];
+const TABS: Tab[] = ["workouts", "plan", "diet", "progress", "profile"];
 const isTab = (s: Screen): s is Tab => (TABS as string[]).includes(s);
 
 /** Forward slides one way, back the other. The numbers are the order of the flow. */
@@ -39,12 +54,13 @@ const ORDER: Record<Screen, number> = {
   name: 0,
   workouts: 1,
   plan: 2,
-  progress: 3,
-  profile: 4,
-  builtPlan: 5,
-  session: 6,
-  done: 7,
-  history: 8,
+  diet: 3,
+  progress: 4,
+  profile: 5,
+  builtPlan: 6,
+  session: 7,
+  done: 8,
+  history: 9,
 };
 
 const LANG_KEY = "udan.lang.v1";
@@ -58,7 +74,11 @@ const EXIT_MS = 0;
 const QUIET_METER: MeterInfo = { level: 0, threshold: 0.08, hearing: false, live: false, silent: false };
 
 /** How long a set should take, from its target: holds use the seconds, reps get 4s each. */
-function durationForReps(reps: string): number {
+function durationForReps(reps: string, unit?: "reps" | "sec"): number {
+  if (unit === "sec") {
+    const n = reps.match(/\d+/);
+    return n ? Math.max(10, Math.min(120, Number(n[0]))) : 30;
+  }
   const secs = reps.match(/(\d+)\s*sec/i);
   if (secs) return Math.max(10, Math.min(120, Number(secs[1])));
   const n = reps.match(/\d+/);
@@ -73,6 +93,9 @@ export default function UdanApp() {
     phase: "in",
   });
   const [profileName, setProfileName] = useState("");
+  const [today, setToday] = useState<TodayState>(emptyToday);
+  /** Minutes tick so the evening nudge can appear without a reload. */
+  const [clockTick, setClockTick] = useState(0);
   const [difficulty, setDifficultyState] = useState<Difficulty>(DEFAULT_DIFFICULTY);
   const [theme, setThemeState] = useState<ThemeChoice>("system");
   const [systemDark, setSystemDark] = useState(false);
@@ -103,6 +126,7 @@ export default function UdanApp() {
   const [langAuto, setLangAutoState] = useState(true);
   const [remoteGames, setRemoteGames] = useState<GameInput[] | null>(null);
   const [earned, setEarned] = useState(0);
+  const [dietPrefs, setDietPrefs] = useState<string[]>([]);
   /** The microphone only opens on her one tap, so this gates the session body. */
   const [started, setStarted] = useState(false);
 
@@ -156,6 +180,7 @@ export default function UdanApp() {
       /* no url */
     }
     setHistory(loadHistory());
+    setDietPrefs(loadDietPrefs());
     const saved = displayName();
     if (saved) setProfileName(saved);
 
@@ -350,6 +375,17 @@ export default function UdanApp() {
     } catch {
       /* storage blocked */
     }
+    // A plan built at the old level must not survive the change: its sets, reps
+    // and rest were all chosen for the level it was built at.
+    setPlan(null);
+    if (viewRef.current.screen === "builtPlan" || viewRef.current.screen === "session") {
+      void listenRef.current?.close();
+      listenRef.current = null;
+      changeMic("idle");
+      setStarted(false);
+      setSession(null);
+      go("workouts");
+    }
   }
 
   function setLang(next: Lang) {
@@ -432,8 +468,28 @@ export default function UdanApp() {
     adoptLegacyHistory();
     setProfileName(clean);
     setHistory(loadHistory());
+    setDietPrefs(loadDietPrefs());
+    setToday(loadToday());
     go("workouts");
   }
+
+  /* ---------- today ---------- */
+
+  // The day's record belongs to the username, so it is read again when the name
+  // changes. A different date comes back empty, which is the midnight reset.
+  useEffect(() => {
+    setToday(loadToday());
+  }, [profileName]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setClockTick((n) => n + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const loggedSets = state?.log.length ?? 0;
+  useEffect(() => {
+    if (loggedSets > 0) setToday((t) => markSets(t, loggedSets));
+  }, [loggedSets]);
 
   /* ---------- set timer ---------- */
 
@@ -481,7 +537,7 @@ export default function UdanApp() {
     const s = stateRef.current;
     if (!s) return;
     const block = s.plan.blocks[s.block];
-    const secs = durationForReps(block?.reps ?? "10");
+    const secs = durationForReps(block?.reps ?? "10", block?.unit);
     clearSetTimer();
     setTimerTotal(secs);
     setTimerLeft(secs);
@@ -580,6 +636,7 @@ export default function UdanApp() {
     setFinished(finalState);
     setEarned(pointsForSession(finalState.log.length, finalState.difficulty ?? difficulty));
     setHistory(saveSession(finalState));
+    setToday((t) => markDone(t, finalState.log.length));
     // The browser copy is the fallback; this is the one a judge can open later.
     void saveSessionRemote(finalState, newSessionId(), langRef.current);
     go("done");
@@ -854,6 +911,55 @@ export default function UdanApp() {
     }
   }
 
+  /* ---------- diet ---------- */
+
+  const todayIndex = (new Date().getDay() + 6) % 7;
+  const todayDay = buildWeek(difficulty, todayIndex, focus)[todayIndex];
+  const dietType = trainingTypeForFocus(todayDay?.focus ?? "Rest");
+  const dietLabel = todayDay?.focus ?? "Rest day";
+
+  function addDietPref(pref: string) {
+    setDietPrefs((prev) => {
+      if (prev.includes(pref)) return prev;
+      const next = [...prev, pref].slice(0, 4);
+      saveDietPrefs(next);
+      return next;
+    });
+  }
+
+  const dietVoice = (text: string): string =>
+    answerDiet(text, { day: null, typeLabel: dietLabel, addPref: addDietPref });
+
+  /* ---------- the microphone on the other tabs ---------- */
+
+  function planVoice(text: string): string {
+    return answerPlan(text, {
+      difficulty,
+      focus,
+      todayIndex: (new Date().getDay() + 6) % 7,
+      setFocus,
+    });
+  }
+
+  function progressVoice(text: string): string {
+    return answerProgress(text, {
+      stats: gameStats,
+      lastTitle: history.length ? history[history.length - 1].title_en : null,
+    });
+  }
+
+  function profileVoice(text: string): string {
+    return answerProfile(text, {
+      name: profileName,
+      difficulty,
+      theme,
+      lang,
+      setDifficulty,
+      setTheme,
+      setLang,
+    });
+  }
+
   /** The line she hears first: her name, the time of day, the session waiting. */
   function greetingLine(forPlan: SessionPlan): Line {
     const part = dayPartAt();
@@ -880,6 +986,7 @@ export default function UdanApp() {
     };
     turnsRef.current = [];
     setSession(initial);
+    setToday((t) => markStarted(t));
     setCoach(null);
     setHeard("");
     setHeardLang(null);
@@ -991,6 +1098,26 @@ export default function UdanApp() {
   }));
   const gameStats = statsFrom(remoteGames ?? localGames);
 
+  /** What today looks like: the plan row, what is left, and whether to nudge. */
+  const todayInfo = useMemo(() => {
+    void clockTick; // the evening nudge is time of day, so the minute matters
+    const day = todayPlan(difficulty, focus);
+    const total = totalSets(day);
+    const rest = Boolean(day?.rest);
+    const setsDone = today.done
+      ? Math.max(today.setsDone, total)
+      : Math.min(today.setsDone, total);
+    return {
+      rest,
+      done: today.done,
+      title: rest ? "Rest" : day?.focus ?? "",
+      total,
+      setsDone,
+      left: Math.max(0, total - setsDone),
+      nudge: nudgeDue(today, rest, new Date()) && total > 0,
+    };
+  }, [today, difficulty, focus, clockTick]);
+
   /* ---------- render ---------- */
 
   return (
@@ -1063,14 +1190,43 @@ export default function UdanApp() {
             error={error}
             onError={setError}
             keyConfigured={keyConfigured}
+            today={todayInfo}
+            onDismissNudge={() => setToday((t) => dismissNudge(t))}
           />
         )}
 
         {screen === "plan" && (
-          <PlanTab difficulty={difficulty} focus={focus} onStartDay={startDay} />
+          <PlanTab
+            difficulty={difficulty}
+            focus={focus}
+            onStartDay={startDay}
+            name={profileName}
+            onVoice={planVoice}
+            onVoiceError={setError}
+          />
         )}
 
-        {screen === "progress" && <ProgressTab history={history} />}
+        {screen === "diet" && (
+          <DietTab
+            name={profileName}
+            type={dietType}
+            typeLabel={dietLabel}
+            difficulty={difficulty}
+            prefs={dietPrefs}
+            onAddPref={addDietPref}
+            onVoice={dietVoice}
+            onVoiceError={setError}
+          />
+        )}
+
+        {screen === "progress" && (
+          <ProgressTab
+            history={history}
+            name={profileName}
+            onVoice={progressVoice}
+            onVoiceError={setError}
+          />
+        )}
 
         {screen === "profile" && (
           <ProfileTab
@@ -1086,6 +1242,8 @@ export default function UdanApp() {
             setLangAuto={setLangAuto}
             stats={gameStats}
             onOpenHistory={() => openHistory("setup")}
+            onVoice={profileVoice}
+            onVoiceError={setError}
           />
         )}
 

@@ -1,5 +1,6 @@
 import type { Lang, SpokenLang } from "./lang";
 import type { CatalogExercise, Equipment, MuscleGroup, Pattern } from "./types";
+import type { Difficulty } from "./difficulty";
 
 /**
  * The exercise catalog.
@@ -239,8 +240,71 @@ export function alternativesFor(
 }
 
 /** Compact catalog listing for prompts: id, group, equipment, joints. */
-export function catalogForPrompt(): string {
-  return CATALOG.map((e) => `${e.id} | ${e.group} | ${e.equipment} | joints:${e.joints.join(",")}`).join("\n");
+/**
+ * How hard an exercise is to do well.
+ *
+ * The level is about the movement, not the person: a barbell row needs a hinge
+ * and a brace a first-month lifter has not built yet, while a machine row does
+ * the balancing for her. Anything not named here takes its level from its
+ * equipment, which is a fair proxy: bodyweight and machines are the entry, free
+ * weights are the step up, a barbell is the top.
+ */
+const EXERCISE_LEVEL: Record<string, Difficulty> = {
+  barbell_row: "advanced",
+  romanian_deadlift: "advanced",
+  deadlift: "advanced",
+  barbell_squat: "advanced",
+  overhead_press: "advanced",
+  pullup: "advanced",
+  dip: "advanced",
+  hip_thrust: "intermediate",
+  goblet_squat: "intermediate",
+  dumbbell_press: "intermediate",
+  shoulder_press: "intermediate",
+  walking_lunge: "intermediate",
+  lateral_raise: "intermediate",
+  bicep_curl: "intermediate",
+  face_pull: "intermediate",
+  pushup: "beginner",
+  russian_twist: "intermediate",
+};
+
+const RANK: Record<Difficulty, number> = { beginner: 0, intermediate: 1, advanced: 2 };
+
+/** Movements that are held for a time, not counted in reps. */
+const HOLD_IDS = new Set([
+  "plank",
+  "side_plank",
+  "wall_sit",
+  "hollow_hold",
+  "farmers_carry",
+  "dead_hang",
+]);
+
+export function unitFor(id: string): "reps" | "sec" {
+  return HOLD_IDS.has(id) ? "sec" : "reps";
+}
+
+export function levelOf(id: string): Difficulty {
+  const named = EXERCISE_LEVEL[id];
+  if (named) return named;
+  const found = getExercise(id);
+  if (!found) return "beginner";
+  if (found.equipment === "barbell") return "advanced";
+  if (found.equipment === "dumbbell") return "intermediate";
+  return "beginner";
+}
+
+/** True when this movement belongs at, or below, the level she trains at. */
+export function fitsLevel(id: string, level: Difficulty): boolean {
+  return RANK[levelOf(id)] <= RANK[level];
+}
+
+export function catalogForPrompt(level?: Difficulty): string {
+  const list = level ? CATALOG.filter((e) => fitsLevel(e.id, level)) : CATALOG;
+  return list
+    .map((e) => `${e.id} | ${e.group} | ${e.equipment} | level:${levelOf(e.id)} | joints:${e.joints.join(",")}`)
+    .join("\n");
 }
 
 /** English names, shown on screen. */

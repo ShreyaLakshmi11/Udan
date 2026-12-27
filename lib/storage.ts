@@ -135,3 +135,26 @@ export function saveMeasure(entry: Measure): Measure[] {
   }
   return all;
 }
+
+/* ------------------------------------------------------------------- diet --- */
+
+const DIET_PREFS_KEY = "udan.dietprefs.v1";
+
+export function loadDietPrefs(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(DIET_PREFS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed) ? parsed.filter((p) => typeof p === "string").slice(0, 4) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveDietPrefs(prefs: string[]): void {
+  try {
+    window.localStorage.setItem(DIET_PREFS_KEY, JSON.stringify(prefs.slice(0, 4)));
+  } catch {
+    /* storage blocked: the day still builds without them */
+  }
+}

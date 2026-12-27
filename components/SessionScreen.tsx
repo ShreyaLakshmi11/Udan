@@ -140,8 +140,11 @@ export default function SessionScreen({
             <div className="dose-label">SET</div>
           </div>
           <div className="dose">
-            <div className="dose-num">{block.reps}</div>
-            <div className="dose-label">REPS</div>
+            <div className="dose-num">
+              {block.reps}
+              {block.unit === "sec" ? <em>s</em> : null}
+            </div>
+            <div className="dose-label">{block.unit === "sec" ? "SECONDS" : "REPS"}</div>
           </div>
           <div className="set-dots" aria-hidden="true">
             {Array.from({ length: block.sets }).map((_, i) => (

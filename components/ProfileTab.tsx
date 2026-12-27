@@ -4,6 +4,8 @@ import LangPicker from "./LangPicker";
 import { DIFFICULTIES, difficultyOption, type Difficulty } from "@/lib/difficulty";
 import type { Lang } from "@/lib/lang";
 import type { GameStats } from "@/lib/gamify";
+import VoiceRow from "./VoiceRow";
+import { profileGreeting } from "@/lib/tabVoice";
 
 export type ThemeChoice = "system" | "light" | "dark";
 
@@ -24,6 +26,8 @@ export default function ProfileTab({
   setLangAuto,
   stats,
   onOpenHistory,
+  onVoice,
+  onVoiceError,
 }: {
   name: string;
   onEditName: () => void;
@@ -37,6 +41,8 @@ export default function ProfileTab({
   setLangAuto: (a: boolean) => void;
   stats: GameStats;
   onOpenHistory: () => void;
+  onVoice: (text: string) => Promise<string | null> | string | null;
+  onVoiceError: (message: string) => void;
 }) {
   return (
     <div>
@@ -106,6 +112,15 @@ export default function ProfileTab({
         <span className="section-title">Coach voice</span>
       </div>
       <LangPicker value={lang} onChange={setLang} langAuto={langAuto} setLangAuto={setLangAuto} />
+
+      <VoiceRow
+        name={name}
+        greeting={profileGreeting(name)}
+        title="Change it by voice"
+        sub="Dark mode. Beginner. Speak Tamil."
+        onVoice={onVoice}
+        onError={onVoiceError}
+      />
 
       <p className="footer-note">
         Udan is a training assistant, not medical advice. Everything is stored on this device.

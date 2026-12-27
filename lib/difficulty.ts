@@ -83,7 +83,9 @@ export function planShape(d: Difficulty): { sets: [number, number]; rest: [numbe
  * to the level's range, and reps get a nudge (holds get longer, reps get harder
  * as the level goes up).
  */
-export function scalePlan<T extends { sets: number; reps: string; restSec: number }>(
+export function scalePlan<
+  T extends { sets: number; reps: string; restSec: number; unit?: "reps" | "sec" },
+>(
   blocks: T[],
   d: Difficulty,
 ): T[] {
@@ -91,10 +93,15 @@ export function scalePlan<T extends { sets: number; reps: string; restSec: numbe
   return blocks.map((b, i) => {
     const sets = Math.min(shape.sets[1], Math.max(shape.sets[0], Math.round(b.sets)));
     const restSec = Math.min(shape.rest[1], Math.max(shape.rest[0], Math.round(b.restSec)));
-    const hold = /(\d+)\s*sec/i.exec(b.reps);
+    // A hold is counted in seconds: it scales in seconds and keeps its unit.
+    const timed = b.unit === "sec" ? Number(/(\d+)/.exec(b.reps)?.[1] ?? 30) : null;
+    const written = /(\d+)\s*sec/i.exec(b.reps);
     let reps = b.reps;
-    if (hold) {
-      const base = Number(hold[1]);
+    if (timed !== null) {
+      const target = d === "advanced" ? timed + 15 : d === "intermediate" ? timed + 5 : timed;
+      reps = String(Math.min(90, Math.max(20, target)));
+    } else if (written) {
+      const base = Number(written[1]);
       const target = d === "advanced" ? base + 15 : d === "intermediate" ? base + 5 : base;
       reps = `${Math.min(90, Math.max(20, target))} sec`;
     } else {

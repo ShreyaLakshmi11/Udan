@@ -36,6 +36,7 @@ export default function PlanScreen({
               </div>
               <div className="plan-dose">
                 {b.sets} × {b.reps}
+                {b.unit === "sec" ? "s" : ""}
                 <small>rest {b.restSec}s</small>
               </div>
             </div>

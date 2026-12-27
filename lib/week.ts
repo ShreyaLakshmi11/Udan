@@ -1,4 +1,4 @@
-import { getExercise, nameEn } from "./exercises";
+import { fitsLevel, getExercise, nameEn, unitFor } from "./exercises";
 import type { Muscle } from "./muscles";
 import { musclesFor } from "./muscles";
 import type { Difficulty } from "./difficulty";
@@ -19,25 +19,32 @@ export interface WeekDay {
   focus: string;
   muscles: Muscle[];
   rest: boolean;
-  blocks: { id: string; sets: number; reps: string }[];
+  blocks: { id: string; sets: number; reps: string; unit: "reps" | "sec" }[];
 }
 
 const SPLIT: { focus: string; muscles: Muscle[]; ids: string[] }[] = [
-  { focus: "Push", muscles: ["chest", "shoulders", "triceps"], ids: ["dumbbell_press", "shoulder_press", "pushup", "tricep_pushdown"] },
-  { focus: "Pull", muscles: ["back", "biceps"], ids: ["lat_pulldown", "barbell_row", "bicep_curl", "face_pull"] },
-  { focus: "Legs", muscles: ["quads", "hamstrings", "glutes", "calves"], ids: ["bodyweight_squat", "romanian_deadlift", "walking_lunge", "calf_raise"] },
+  // Ordered easiest first: the level filter keeps what fits, and the top-up
+  // fills the day from the harder end, so a beginner's first slots are beginner work.
+  { focus: "Push", muscles: ["chest", "shoulders", "triceps"], ids: ["pushup", "tricep_pushdown", "dumbbell_press", "shoulder_press"] },
+  { focus: "Pull", muscles: ["back", "biceps"], ids: ["lat_pulldown", "seated_cable_row", "face_pull", "bicep_curl"] },
+  { focus: "Legs", muscles: ["quads", "hamstrings", "glutes", "calves"], ids: ["bodyweight_squat", "calf_raise", "walking_lunge", "romanian_deadlift"] },
   { focus: "Core", muscles: ["abs"], ids: ["plank", "dead_bug", "leg_raise", "russian_twist"] },
-  { focus: "Push", muscles: ["chest", "shoulders"], ids: ["dumbbell_press", "lateral_raise", "pushup", "plank"] },
-  { focus: "Pull", muscles: ["back", "biceps"], ids: ["seated_cable_row", "lat_pulldown", "bicep_curl", "face_pull"] },
-  { focus: "Full body", muscles: [], ids: ["bodyweight_squat", "dumbbell_press", "seated_cable_row", "plank"] },
+  { focus: "Push", muscles: ["chest", "shoulders"], ids: ["pushup", "tricep_pushdown", "dumbbell_press", "plank"] },
+  { focus: "Pull", muscles: ["back", "biceps"], ids: ["lat_pulldown", "seated_cable_row", "face_pull", "bicep_curl"] },
+  { focus: "Full body", muscles: [], ids: ["bodyweight_squat", "pushup", "seated_cable_row", "plank"] },
 ];
 
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/**
+ * The level changes the week for real: fewer sets and easier reps at the start,
+ * more work as she goes up. A beginner is not given the advanced dose with a
+ * different number printed on it.
+ */
 function shape(d: Difficulty): { sets: number; reps: string } {
   if (d === "advanced") return { sets: 4, reps: "8" };
   if (d === "intermediate") return { sets: 3, reps: "10" };
-  return { sets: 3, reps: "12" };
+  return { sets: 2, reps: "12" };
 }
 
 /**
@@ -50,12 +57,29 @@ export function buildWeek(difficulty: Difficulty, today: number, focus: Muscle[]
 
   return SPLIT.map((day, i) => {
     const rest = restDays.has(i);
+    // Only movements that belong at her level. If that leaves a day too thin,
+    // the rest of the list tops it back up rather than leaving a gap.
+    const allowed = day.ids.filter((id) => getExercise(id) && fitsLevel(id, difficulty));
+    const topUp = day.ids.filter((id) => getExercise(id) && !allowed.includes(id));
+    // A beginner gets the movements that fit, not four slots filled with harder
+    // work: fewer exercises is the honest way to scale a day down.
+    const chosen = (allowed.length >= 2 ? allowed : [...allowed, ...topUp]).slice(0, 4);
     const blocks = rest
       ? []
-      : day.ids
-          .map((id) => (getExercise(id) ? { id, sets: dose.sets, reps: dose.reps } : null))
-          .filter((x): x is { id: string; sets: number; reps: string } => Boolean(x))
-          .slice(0, 4);
+      : chosen.map((id) => ({
+          id,
+          sets: dose.sets,
+          // A hold is held: 30 seconds at the start, longer as she goes up.
+          reps:
+            unitFor(id) === "sec"
+              ? difficulty === "advanced"
+                ? "45"
+                : difficulty === "intermediate"
+                  ? "40"
+                  : "30"
+              : dose.reps,
+          unit: unitFor(id),
+        }));
     return {
       index: i,
       label: DAY_LABELS[i],
@@ -80,6 +104,7 @@ export function planFromWeek(day: WeekDay, difficulty: Difficulty, focus: Muscle
     exerciseId: b.id,
     sets: b.sets,
     reps: b.reps,
+    unit: b.unit,
     restSec: difficulty === "advanced" ? 45 : difficulty === "intermediate" ? 60 : 75,
     load_en: "",
   }));

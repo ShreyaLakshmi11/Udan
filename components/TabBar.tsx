@@ -1,10 +1,11 @@
 "use client";
 
 /**
- * The bottom bar: four tabs, nothing else. Workouts is where the voice coach
- * lives; Plan is the week; Progress is what she has done; Profile is her setup.
+ * The bottom bar: five tabs, nothing else. Workouts is where the session starts;
+ * Plan is the week; Diet is what to eat around it; Progress is what she has
+ * done; Profile is her setup.
  */
-export type Tab = "workouts" | "plan" | "progress" | "profile";
+export type Tab = "workouts" | "plan" | "diet" | "progress" | "profile";
 
 function WorkoutsIcon() {
   return (
@@ -37,6 +38,16 @@ function ProgressIcon() {
   );
 }
 
+function DietIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4.4 10.6h15.2a7.6 7.6 0 0 1-15.2 0Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M2.8 19.4h18.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M8.6 7.2c0-1.2 1-1.6 1-2.8M12.4 7.2c0-1.6 1.2-2 1.2-3.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function ProfileIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -49,6 +60,7 @@ function ProfileIcon() {
 const TABS: { id: Tab; label: string; icon: () => React.ReactElement }[] = [
   { id: "workouts", label: "Workouts", icon: WorkoutsIcon },
   { id: "plan", label: "Plan", icon: PlanIcon },
+  { id: "diet", label: "Diet", icon: DietIcon },
   { id: "progress", label: "Progress", icon: ProgressIcon },
   { id: "profile", label: "Profile", icon: ProfileIcon },
 ];

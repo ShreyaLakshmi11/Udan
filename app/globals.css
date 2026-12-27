@@ -12,9 +12,10 @@
   --surface-2: #f7f7fa;
   --card: #ffffff;
   --ink: #111111;
-  --ink-2: #3c3c43;
-  --muted: #8e8e93;
-  --muted-2: #aeaeb2;
+  --ink-2: #111111;
+  /* One text colour. Hierarchy comes from size and weight, not from grey. */
+  --muted: #111111;
+  --muted-2: #111111;
   --hair: #e5e5ea;
   --hair-2: #d1d1d6;
 
@@ -37,11 +38,11 @@
   --s5: 22px;
   --s6: 30px;
 
-  --fs-title: 28px;
-  --fs-h2: 20px;
-  --fs-body: 15px;
-  --fs-small: 13px;
-  --fs-label: 12px;
+  --fs-title: 32px;
+  --fs-h2: 23px;
+  --fs-body: 16px;
+  --fs-small: 14.5px;
+  --fs-label: 13.5px;
 
   --tab-h: 58px;
 
@@ -56,9 +57,9 @@
   --surface-2: #141416;
   --card: #1c1c1e;
   --ink: #f5f5f7;
-  --ink-2: #d1d1d6;
-  --muted: #8e8e93;
-  --muted-2: #6c6c70;
+  --ink-2: #f5f5f7;
+  --muted: #f5f5f7;
+  --muted-2: #f5f5f7;
   --hair: #2c2c2e;
   --hair-2: #3a3a3c;
 
@@ -2152,7 +2153,8 @@ path.body-part.on {
   border-bottom: 1px solid var(--hair);
 }
 
-.goal-voice .btn-voice {
+.goal-voice .btn-voice,
+.tab-voice .btn-voice {
   width: 52px;
   height: 52px;
   border-radius: 50%;
@@ -2164,26 +2166,223 @@ path.body-part.on {
   border: none;
 }
 
-.goal-voice .btn-voice.on {
+.goal-voice .btn-voice.on,
+.tab-voice .btn-voice.on {
   background: var(--red);
 }
 
-.goal-voice-main {
+.goal-voice-main,
+.tab-voice-main {
   flex: 1;
   min-width: 0;
 }
 
-.goal-voice-title {
+.goal-voice-title,
+.tab-voice-title {
   display: block;
   font-size: 15px;
   font-weight: 600;
   color: var(--ink);
 }
 
-.goal-voice-sub {
+.goal-voice-sub,
+.tab-voice-sub {
   display: block;
   margin-top: 2px;
   font-size: 12px;
   line-height: 1.4;
   color: var(--muted);
+}
+
+/* says the goal box is holding her words, not the map's */
+.goal-note {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* the same voice row, on a tab that is not the workout setup */
+.tab-voice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+/* a day's exercises, by name: the plan and the session must say the same thing */
+.day-names { display: grid; gap: 5px; margin-top: 10px; }
+.day-name-item { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--ink-2); }
+.day-name-item em { font-style: normal; font-size: 11.5px; color: var(--muted); flex: none; }
+.day-more { justify-self: start; padding: 0; border: none; background: none; font-size: 12px; color: var(--accent); }
+
+/* diet: a day of meals, one card, no decoration */
+.meal { padding: 12px 0; border-bottom: 1px solid var(--hair); }
+.meal:first-child { padding-top: 0; }
+.meal:last-child { border-bottom: 0; padding-bottom: 0; }
+.meal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.meal-name { font-size: 14px; font-weight: 600; color: var(--ink); }
+.meal-time { font-size: 11.5px; color: var(--muted); }
+.meal-items { margin: 6px 0 4px; padding-left: 16px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.meal-protein { font-size: 11.5px; color: var(--muted); }
+
+/* five tabs must still read on a 375px phone */
+.tabbar button span { font-size: 10.5px; letter-spacing: -0.01em; white-space: nowrap; }
+
+/* ============================================================================
+   Bigger type, one text colour.
+
+   No grey anywhere: hierarchy comes from size and weight, not from a lighter
+   ink. This block lifts the sizes that were written as raw pixels.
+   ========================================================================== */
+
+.counter,
+.mode-chip,
+.meter-status,
+.listen-note,
+.goal-note,
+.bubble-tag,
+.equip-label,
+.step-k,
+.dose-label,
+.timer-label,
+.meal-time,
+.meal-protein,
+.day-name-item em,
+.day-date,
+.day-focus,
+.hint,
+.footer-note,
+.screen-sub,
+.name-sub,
+.login-kicker,
+.field-label,
+.row-value,
+.section-link,
+.pr-badge {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.counter,
+.mode-chip,
+.goal-note,
+.bubble-tag,
+.equip-label,
+.step-k,
+.dose-label,
+.timer-label,
+.meal-time,
+.meal-protein,
+.day-name-item em {
+  font-weight: 500;
+}
+
+.exercise-en,
+.mic-label,
+.goal-voice-sub,
+.tab-voice-sub,
+.goal-voice-title,
+.tab-voice-title,
+.day-name-item,
+.meal-items,
+.chip,
+.btn,
+.name-input,
+.textarea,
+.input {
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.day-name-item,
+.meal-items,
+.hint,
+.screen-sub,
+.footer-note,
+.listen-note,
+.name-sub { line-height: 1.5; }
+
+.meal-name { font-size: 16px; }
+.exercise-name { font-size: 27px; }
+.dose-num { font-size: 27px; }
+.voice-label { font-size: 15.5px; }
+.bubble { font-size: 15.5px; }
+.stat-num { font-size: 26px; }
+.stat-label { font-size: 13.5px; color: var(--ink); }
+.tabbar button span { font-size: 11.5px; letter-spacing: -0.02em; }
+
+/* ---------- today ---------- */
+
+.today-strip {
+  border: 1px solid var(--hair);
+  border-radius: 16px;
+  background: var(--surface);
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.today-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.today-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.today-plan {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: right;
+}
+.today-line {
+  margin-top: 6px;
+  font-size: 16px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.today-bar {
+  margin-top: 10px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--hair);
+  overflow: hidden;
+}
+.today-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+}
+.nudge {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  border: 1px solid var(--hair);
+  border-radius: 16px;
+  background: var(--surface);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.nudge-text {
+  flex: 1;
+  font-size: 15.5px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.nudge-x {
+  flex: 0 0 auto;
+  border: 1px solid var(--hair);
+  background: transparent;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  font-family: inherit;
 }

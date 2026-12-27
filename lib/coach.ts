@@ -1,7 +1,7 @@
-import { nameEn, nameIn, alternativesFor, catalogForPrompt, getExercise } from "./exercises";
+import { nameEn, nameIn, alternativesFor, catalogForPrompt, getExercise, unitFor } from "./exercises";
 import { difficultyOption, scalePlan, type Difficulty } from "./difficulty";
 import { isLang, type Lang, type SpokenLang } from "./lang";
-import { line, patternCue } from "./lines";
+import { dose, line, patternCue, unitWord } from "./lines";
 import { chatJson, hasSarvamKey, MODELS, SarvamError, type ChatMessage } from "./sarvam";
 import { parseVoice, type VoiceCommand } from "./voiceParse";
 import type {
@@ -37,7 +37,7 @@ TWO LANGUAGES
 - Title is 2-4 words. Focus is one sentence under 90 characters.
 
 CATALOG (id | group | equipment | joints)
-${catalogForPrompt()}
+${catalogForPrompt(difficulty)}
 
 Return ONLY this JSON object, nothing else:
 {"title_en":"","title_spoken":"","focus_en":"","focus_spoken":"","blocks":[{"exerciseId":"","sets":3,"reps":"10","restSec":60,"load_en":""}]}`;
@@ -63,6 +63,11 @@ function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
+/** The dose as it is spoken, in her language: "12 reps", "30 seconds". */
+function doseVars(reps: string | number, unit: "reps" | "sec" | undefined, lang: Lang) {
+  return { reps: dose(reps, unit, lang), unit: unitWord(lang, unit) };
+}
+
 function normalizePlan(raw: RawPlan, lang: Lang): SessionPlan | null {
   const blocks: PlanItem[] = [];
   for (const b of raw.blocks || []) {
@@ -70,10 +75,16 @@ function normalizePlan(raw: RawPlan, lang: Lang): SessionPlan | null {
     const ex = getExercise(id);
     if (!ex) continue;
     if (blocks.some((x) => x.exerciseId === id)) continue;
+    const unit = unitFor(id);
+    const reps =
+      unit === "sec"
+        ? String(Math.min(90, Math.max(10, Number(/(\d+)/.exec(String(b.reps ?? "30"))?.[1] ?? 30))))
+        : String(b.reps || "10").slice(0, 12);
     blocks.push({
       exerciseId: id,
       sets: clamp(Number(b.sets ?? 3), 2, 5),
-      reps: String(b.reps || "10").slice(0, 12),
+      reps,
+      unit,
       restSec: clamp(Number(b.restSec ?? 60), 20, 180),
       load_en: String(b.load_en || b.load || "").slice(0, 40),
     });
@@ -152,7 +163,8 @@ export function fallbackPlan(goal: string, lang: Lang): SessionPlan {
       return {
         exerciseId: id,
         sets: i === 0 ? 2 : 3,
-        reps: isCore ? "30 sec" : "10",
+        reps: unitFor(id) === "sec" ? "30" : "10",
+        unit: unitFor(id),
         restSec: isCore ? 45 : 60,
         load_en: ex.equipment === "none" ? "" : "Moderate weight",
       };
@@ -275,8 +287,8 @@ function scriptedTurn(
       const weight = cmd.weightKg;
       const l =
         weight !== null
-          ? line(lang, "loggedWeight", { weight, reps })
-          : line(lang, "loggedReps", { reps });
+          ? line(lang, "loggedWeight", { weight, ...doseVars(reps, block.unit, lang) })
+          : line(lang, "loggedReps", doseVars(reps, block.unit, lang));
       return make("log_set", l, { reps, weightKg: weight });
     }
     case "same": {
@@ -284,21 +296,25 @@ function scriptedTurn(
       const reps = last?.reps ?? targetReps;
       const l =
         weight !== null
-          ? line(lang, "sameAgain", { weight, reps })
-          : line(lang, "loggedReps", { reps });
+          ? line(lang, "sameAgain", { weight, ...doseVars(reps, block.unit, lang) })
+          : line(lang, "loggedReps", doseVars(reps, block.unit, lang));
       return make("log_set", l, { reps, weightKg: weight });
     }
     case "adjust": {
       const base = last?.weightKg ?? lastWeightFor(state, state.block) ?? 0;
       const weight = Math.max(0, Math.round(base + cmd.delta));
       const reps = last?.reps ?? targetReps;
-      return make("log_set", line(lang, "adjusted", { weight, reps }), { reps, weightKg: weight });
+      return make(
+        "log_set",
+        line(lang, "adjusted", { weight, ...doseVars(reps, block.unit, lang) }),
+        { reps, weightKg: weight },
+      );
     }
     case "nav": {
       if (cmd.action === "next") return make("next_exercise", line(lang, "nextExercise", { ex: exName }, { ex: exEn }));
       if (cmd.action === "skip") return make("skip", line(lang, "skip", { ex: exName }, { ex: exEn }));
       if (cmd.action === "finish") return make("finish", line(lang, "finish"));
-      if (cmd.action === "repeat") return make("repeat", line(lang, "repeat", { ex: exName, reps: block.reps }, { ex: exEn, reps: block.reps }));
+      if (cmd.action === "repeat") return make("repeat", line(lang, "repeat", { ex: exName, ...doseVars(block.reps, block.unit, lang) }, { ex: exEn, ...doseVars(block.reps, block.unit, "en") }));
       if (cmd.action === "start") return make("resume", line(lang, "resumed"));
       if (cmd.action === "back") return make("back", line(lang, "backOne", { ex: exName, set: state.set }, { ex: exEn, set: state.set }));
       return make("restart", line(lang, "restarted", { ex: exName }, { ex: exEn }));
@@ -314,9 +330,9 @@ function scriptedTurn(
         const w = lastWeightFor(state, state.block);
         return w !== null
           ? make("ask", line(lang, "askWeight", { weight: w }))
-          : make("ask", line(lang, "repeat", { ex: exName, reps: block.reps }, { ex: exEn, reps: block.reps }));
+          : make("ask", line(lang, "repeat", { ex: exName, ...doseVars(block.reps, block.unit, lang) }, { ex: exEn, ...doseVars(block.reps, block.unit, "en") }));
       }
-      return make("ask", line(lang, "repeat", { ex: exName, reps: block.reps }, { ex: exEn, reps: block.reps }));
+      return make("ask", line(lang, "repeat", { ex: exName, ...doseVars(block.reps, block.unit, lang) }, { ex: exEn, ...doseVars(block.reps, block.unit, "en") }));
     }
     case "fix": {
       if (cmd.weightKg !== null && last) {
@@ -423,7 +439,13 @@ export function spokenMatchesLang(text: string, lang: Lang): boolean {
   return re ? re.test(clean) : true;
 }
 
-function fallbackLineFor(intent: Intent, lang: Lang, exName: string, reps: string) {
+function fallbackLineFor(
+  intent: Intent,
+  lang: Lang,
+  exName: string,
+  reps: string,
+  unit?: "reps" | "sec",
+) {
   switch (intent) {
     case "pain":
       return line(lang, "pain");
@@ -441,13 +463,19 @@ function fallbackLineFor(intent: Intent, lang: Lang, exName: string, reps: strin
       return line(lang, "nextExercise", { ex: exName });
     case "explain":
     case "repeat":
-      return line(lang, "repeat", { ex: exName, reps });
+      return line(lang, "repeat", { ex: exName, ...doseVars(reps, unit, lang) }, { ex: exName, ...doseVars(reps, unit, "en") });
     default:
       return line(lang, "chat");
   }
 }
 
-function normalizeTurn(raw: RawTurn, lang: Lang, exName: string, reps: string): CoachTurn {
+function normalizeTurn(
+  raw: RawTurn,
+  lang: Lang,
+  exName: string,
+  reps: string,
+  unit?: "reps" | "sec",
+): CoachTurn {
   const intent = (INTENTS.includes(raw.intent as Intent) ? raw.intent : "chat") as Intent;
   const repsNum = raw.reps === null || raw.reps === undefined ? null : Number(raw.reps);
 
@@ -456,7 +484,7 @@ function normalizeTurn(raw: RawTurn, lang: Lang, exName: string, reps: string): 
   // The spoken text has to be in the language the voice will use, or the line
   // comes from the written table instead of from the model.
   const usable = Boolean(spoken) && Boolean(english) && spokenMatchesLang(spoken, lang);
-  const safe = usable ? { en: english, ta: spoken } : fallbackLineFor(intent, lang, exName, reps);
+  const safe = usable ? { en: english, ta: spoken } : fallbackLineFor(intent, lang, exName, reps, unit);
 
   return {
     reply_en: safe.en.slice(0, 300),
@@ -552,7 +580,7 @@ export async function coachTurn(input: CoachInput): Promise<CoachResponse> {
   } else {
     const stateBlock = `CURRENT
 Exercise: ${ex.id} (${exName})
-Set ${state.set} of ${block.sets}, target ${block.reps} reps, rest ${block.restSec}s
+Set ${state.set} of ${block.sets}, target ${dose(block.reps, block.unit, "en")}, rest ${block.restSec}s
 Why it is here: ${ex.why_en}
 How to do it: ${ex.steps.setup} ${ex.steps.move} Avoid: ${ex.steps.avoid}
 ${sessionLine(state)}
@@ -577,7 +605,7 @@ ${candidates.map((c) => `${c.id} | ${c.joints.join(",")}`).join("\n")}`;
         reasoningEffort: null,
         timeoutMs: 30_000,
       });
-      turn = normalizeTurn(raw, lang, exName, block.reps);
+      turn = normalizeTurn(raw, lang, exName, block.reps, block.unit);
     } catch (err) {
       console.error("coachTurn failed:", err instanceof Error ? err.message : err);
       turn = fallbackTurn(state, said, lang);
@@ -772,8 +800,8 @@ export function applyTurn(
       ? line(
           lang,
           "nextSet",
-          { ex: nameIn(nex, lang), set: s.set, sets: nb.sets, reps: nb.reps },
-          { ex: nameEn(nex), set: s.set, sets: nb.sets, reps: nb.reps },
+          { ex: nameIn(nex, lang), set: s.set, sets: nb.sets, ...doseVars(nb.reps, nb.unit, lang) },
+          { ex: nameEn(nex), set: s.set, sets: nb.sets, ...doseVars(nb.reps, nb.unit, "en") },
         )
       : null;
 
@@ -839,8 +867,8 @@ function fallbackTurn(state: SessionState, said: string, lang: Lang): CoachTurn 
   const ex = block ? getExercise(block.exerciseId) : undefined;
   const exName = ex ? nameIn(ex, lang) : "";
   const exEn = ex ? nameEn(ex) : "";
-  const names = { ex: exName, reps: block?.reps ?? "10" };
-  const namesEn = { ex: exEn, reps: block?.reps ?? "10" };
+  const names = { ex: exName, ...doseVars(block?.reps ?? "10", block?.unit, lang) };
+  const namesEn = { ex: exEn, ...doseVars(block?.reps ?? "10", block?.unit, "en") };
 
   const make = (intent: Intent, l: { en: string; ta: string }, reps: number | null = null): CoachTurn => ({
     intent,
@@ -857,7 +885,7 @@ function fallbackTurn(state: SessionState, said: string, lang: Lang): CoachTurn 
 
   // A number is unambiguous: it is a rep count, whatever else she said with it.
   const reps = parseRepsFromText(said);
-  if (reps !== null) return make("log_set", line(lang, "logged", { reps }), reps);
+  if (reps !== null) return make("log_set", line(lang, "logged", doseVars(reps, block?.unit, lang)), reps);
 
   if (has(NEXT_EX_WORDS))
     return make("next_exercise", line(lang, "nextExercise", { ex: exName }, { ex: exEn }));

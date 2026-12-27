@@ -1,10 +1,14 @@
 "use client";
 
-import Thumb from "./Thumb";
+import { useState } from "react";
+
+import { getExercise, nameEn } from "@/lib/exercises";
+import VoiceRow from "./VoiceRow";
 import { buildWeek } from "@/lib/week";
 import type { Difficulty } from "@/lib/difficulty";
 import type { Muscle } from "@/lib/muscles";
 import type { WeekDay } from "@/lib/week";
+import { planGreeting } from "@/lib/tabVoice";
 
 /**
  * The week, day by day. Today is marked, rest days are quiet, and each day shows
@@ -14,12 +18,19 @@ export default function PlanTab({
   difficulty,
   focus,
   onStartDay,
+  name,
+  onVoice,
+  onVoiceError,
 }: {
   difficulty: Difficulty;
   focus: Muscle[];
   onStartDay: (day: WeekDay) => void;
+  name: string;
+  onVoice: (text: string) => Promise<string | null> | string | null;
+  onVoiceError: (message: string) => void;
 }) {
   const today = (new Date().getDay() + 6) % 7; // Monday = 0
+  const [open, setOpen] = useState<number | null>(null);
   const week = buildWeek(difficulty, today, focus);
 
   return (
@@ -46,15 +57,28 @@ export default function PlanTab({
                 {day.rest ? "Rest day. Walk, stretch, eat." : `${day.blocks.length} exercises`}
               </div>
               {!day.rest && (
-                <div className="day-thumbs">
-                  {day.blocks.map((b) => (
-                    <div className="day-ex" key={b.id}>
-                      <Thumb exerciseId={b.id} size="sm" />
-                      <span className="day-dose">
-                        {b.sets} × {b.reps}
+                <div className="day-names">
+                  {(open === day.index ? day.blocks : day.blocks.slice(0, 3)).map((b) => {
+                    const ex = getExercise(b.id);
+                    return (
+                      <span className="day-name-item" key={b.id}>
+                        <span>{ex ? nameEn(ex) : b.id}</span>
+                        <em>
+                          {b.sets} × {b.reps}
+                          {b.unit === "sec" ? "s" : ""}
+                        </em>
                       </span>
-                    </div>
-                  ))}
+                    );
+                  })}
+                  {day.blocks.length > 3 && (
+                    <button
+                      type="button"
+                      className="day-more"
+                      onClick={() => setOpen(open === day.index ? null : day.index)}
+                    >
+                      {open === day.index ? "Show less" : `+${day.blocks.length - 3} more`}
+                    </button>
+                  )}
                 </div>
               )}
               {!day.rest && day.label === "Today" && (
@@ -71,6 +95,15 @@ export default function PlanTab({
           </div>
         ))}
       </div>
+
+      <VoiceRow
+        name={name}
+        greeting={planGreeting(name)}
+        title="Ask about your week"
+        sub="What is Wednesday. Make it a pull week."
+        onVoice={onVoice}
+        onError={onVoiceError}
+      />
 
       <p className="footer-note">
         The plan follows the level in Profile. Change it there and the week reshapes.

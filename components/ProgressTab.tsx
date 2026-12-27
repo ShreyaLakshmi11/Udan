@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { getExercise, nameEn } from "@/lib/exercises";
+import VoiceRow from "./VoiceRow";
+import { progressGreeting } from "@/lib/tabVoice";
 import { loadHistory, loadMeasures, saveMeasure, type Measure } from "@/lib/storage";
 import { statsFrom } from "@/lib/gamify";
 import type { HistoryEntry } from "@/lib/types";
@@ -55,7 +57,17 @@ function Chart({ points, label, unit = "" }: { points: number[]; label: string; 
   );
 }
 
-export default function ProgressTab({ history }: { history: HistoryEntry[] }) {
+export default function ProgressTab({
+  history,
+  name,
+  onVoice,
+  onVoiceError,
+}: {
+  history: HistoryEntry[];
+  name: string;
+  onVoice: (text: string) => Promise<string | null> | string | null;
+  onVoiceError: (message: string) => void;
+}) {
   const [measures, setMeasures] = useState<Measure[]>([]);
   const [weight, setWeight] = useState("");
   const [fat, setFat] = useState("");
@@ -191,6 +203,15 @@ export default function ProgressTab({ history }: { history: HistoryEntry[] }) {
             ))}
         </div>
       )}
+
+      <VoiceRow
+        name={name}
+        greeting={progressGreeting(name)}
+        title="Ask about your numbers"
+        sub="How many sessions this week. What is my streak."
+        onVoice={onVoice}
+        onError={onVoiceError}
+      />
     </div>
   );
 }

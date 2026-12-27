@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import BodyMap from "./BodyMap";
 import VoiceInput from "./VoiceInput";
 import EquipmentIcon from "./EquipmentIcon";
-import { MUSCLES, focusTitle, type Muscle } from "@/lib/muscles";
+import { MUSCLES, focusTitle, labelFor, type Muscle } from "@/lib/muscles";
 import { getExercise, nameEn } from "@/lib/exercises";
 import type { GameStats } from "@/lib/gamify";
 import type { HistoryEntry } from "@/lib/types";
@@ -16,6 +16,22 @@ const QUICK_GOALS = [
   "At home, no equipment",
   "Full body, 25 min",
 ];
+
+/** Today as the first screen shows it: what is planned, and what is left. */
+export interface TodayStrip {
+  rest: boolean;
+  done: boolean;
+  title: string;
+  total: number;
+  setsDone: number;
+  left: number;
+  nudge: boolean;
+}
+
+/** What one muscle writes into the goal box: "Chest day". */
+function goalFor(one: Muscle): string {
+  return `${labelFor(one)} day`;
+}
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -44,6 +60,8 @@ export default function WorkoutsTab({
   error,
   onError,
   keyConfigured,
+  today,
+  onDismissNudge,
 }: {
   name: string;
   goal: string;
@@ -59,16 +77,34 @@ export default function WorkoutsTab({
   error: string | null;
   onError: (m: string) => void;
   keyConfigured: boolean;
+  today: TodayStrip;
+  onDismissNudge: () => void;
 }) {
   const selected = useMemo(() => new Set(focus), [focus]);
   const [showAll, setShowAll] = useState(false);
   const last = history[history.length - 1];
 
+  /** A tap on the body writes the goal: the box follows the map. */
+  /**
+   * One muscle at a time. A tap writes that muscle's goal and replaces whatever
+   * the last tap wrote; tapping the lit muscle again lets go of it and empties
+   * the box.
+   */
   function toggle(m: Muscle) {
-    const next = new Set(selected);
-    if (next.has(m)) next.delete(m);
-    else next.add(m);
-    setFocus([...next]);
+    const keep = selected.has(m) ? null : m;
+    setFocus(keep ? [keep] : []);
+    setGoal(keep ? goalFor(keep) : "");
+  }
+
+  /** Her own words win, and the map lets go of the claim it was making. */
+  function setGoalFromText(text: string) {
+    setGoal(text);
+    if (focus.length) setFocus([]);
+  }
+
+  /** A quick pick is her words too, so the map lets go of its claim. */
+  function pickQuick(q: string) {
+    setGoalFromText(q);
   }
 
   const shown = showAll ? QUICK_GOALS : QUICK_GOALS.slice(0, 3);
@@ -85,6 +121,40 @@ export default function WorkoutsTab({
         </p>
       </div>
 
+      <div className="today-strip">
+        <div className="today-row">
+          <span className="today-label">Today</span>
+          <span className="today-plan">{today.title}</span>
+        </div>
+        <div className="today-line">
+          {today.done
+            ? `Done for today. ${Math.max(today.setsDone, today.total)} sets.`
+            : today.rest
+              ? "Rest day. Nothing planned. Walk, stretch, eat."
+              : today.setsDone === 0
+                ? `Not started yet. ${today.total} sets to go.`
+                : today.left === 0
+                  ? `All ${today.total} sets logged. Finish the session to count the day.`
+                  : `${today.left} of ${today.total} sets left.`}
+        </div>
+        {!today.rest && !today.done && today.setsDone > 0 && (
+          <div className="today-bar" aria-hidden="true">
+            <i style={{ width: `${Math.round((today.setsDone / Math.max(1, today.total)) * 100)}%` }} />
+          </div>
+        )}
+      </div>
+
+      {today.nudge && (
+        <div className="nudge">
+          <span className="nudge-text">
+            Still on today: {today.left} sets of {today.title}. Say a workout or start from Plan.
+          </span>
+          <button type="button" className="nudge-x" onClick={onDismissNudge}>
+            Not today
+          </button>
+        </div>
+      )}
+
       {!keyConfigured && (
         <div className="banner">
           <div>
@@ -98,36 +168,26 @@ export default function WorkoutsTab({
 
       <div className="section-head">
         <span className="section-title">Muscle focus</span>
-        {focus.length > 0 && (
-          <button type="button" className="section-link" onClick={() => setFocus([])}>
-            Clear
-          </button>
-        )}
+        {focus.length > 0 && <span className="goal-note">{labelFor(focus[0])}</span>}
       </div>
 
       <BodyMap selected={selected} onToggle={toggle} />
 
-      {focus.length > 0 && (
-        <div className="muscle-tags">
-          {focus.map((m) => (
-            <span className="muscle-tag" key={m}>
-              {MUSCLES.find((x) => x.id === m)?.label}
-              <button type="button" onClick={() => toggle(m)} aria-label={`Remove ${m}`}>
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-
       <div className="section-head">
         <span className="section-title">Today&apos;s goal</span>
+        {goal && focus.length === 0 && <span className="goal-note">Your words</span>}
       </div>
 
       <div className="card">
         {/* The mic belongs with the box it fills, not up the page from it. */}
         <div className="goal-voice">
-          <VoiceInput onText={(t) => setGoal(t)} onError={onError} disabled={building} title="Say your workout" />
+          <VoiceInput
+            onText={setGoalFromText}
+            onError={onError}
+            disabled={building}
+            title="Say your workout"
+            name={name}
+          />
           <span className="goal-voice-main">
             <span className="goal-voice-title">Say your workout</span>
             <span className="goal-voice-sub">
@@ -138,13 +198,13 @@ export default function WorkoutsTab({
         <textarea
           className="textarea"
           value={goal}
-          onChange={(e) => setGoal(e.target.value)}
+          onChange={(e) => setGoalFromText(e.target.value)}
           placeholder="e.g. Leg day, 40 minutes, dumbbells only"
           aria-label="Today's goal"
         />
         <div className="chips" style={{ marginTop: 12 }}>
           {shown.map((q) => (
-            <button key={q} type="button" className="chip" onClick={() => setGoal(q)}>
+            <button key={q} type="button" className="chip" onClick={() => pickQuick(q)}>
               {q}
             </button>
           ))}
