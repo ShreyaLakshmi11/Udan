@@ -20,13 +20,14 @@ import { buildWeek } from "@/lib/week";
 import TabBar, { type Tab } from "./TabBar";
 import { getExercise, nameEn, nameIn } from "@/lib/exercises";
 import { DEFAULT_LANG, isLang, langFromCode, type Lang } from "@/lib/lang";
+import { lockLanguage } from "@/lib/langLock";
 import { DAYPART, MOTIVATION, dayPartAt, line, motivationLine, type Line } from "@/lib/lines";
 import { answerDiet, answerPlan, answerProfile, answerProgress, trainingTypeForFocus } from "@/lib/tabVoice";
 import { ack, prefetch, speak, stopSpeaking, unlockAudio } from "@/lib/player";
 import { extensionForMime } from "@/lib/recorder";
 import { AlwaysListener, type Clip, type MeterInfo } from "@/lib/listener";
 import { newSessionId, loadRemoteHistory, saveSessionRemote } from "@/lib/historyApi";
-import { adoptLegacyHistory, loadDietPrefs, loadHistory, saveDietPrefs, saveSession } from "@/lib/storage";
+import { adoptLegacyHistory, loadDietPrefs, loadHistory, loadWeight, saveDietPrefs, saveSession, saveWeight } from "@/lib/storage";
 import {
   dismissNudge,
   emptyToday,
@@ -96,6 +97,8 @@ export default function UdanApp() {
     phase: "in",
   });
   const [profileName, setProfileName] = useState("");
+  /** Her weight in kg from the profile step, or null if she skipped it. */
+  const [weightKg, setWeightKg] = useState<number | null>(null);
   const [today, setToday] = useState<TodayState>(emptyToday);
   /** Minutes tick so the evening nudge can appear without a reload. */
   const [clockTick, setClockTick] = useState(0);
@@ -151,7 +154,8 @@ export default function UdanApp() {
   const setTimerRef = useRef<number | null>(null);
   const setEndRef = useRef<number>(0);
   const mountedRef = useRef(true);
-  const confidentLangRef = useRef<Lang | null>(null);
+  /** The language this session is locked to, or null while it is still open. */
+  const sessionLangRef = useRef<Lang | null>(null);
   const meterAtRef = useRef(0);
   // The mic listener is created once per session, so anything it calls is a
   // closure from that first render. These refs carry the live timer values into
@@ -347,19 +351,30 @@ export default function UdanApp() {
    * one exception is a very short clip Sarvam is unsure about, where it keeps
    * the language it was last confident about instead of flip-flopping mid-set.
    */
-  function adoptDetectedLanguage(code: string | undefined, confidence: number | null): Lang {
-    // The reply answers in the language of the sentence she just said. A
-    // single word ("ready", "next") used to fall through a confidence gate and
-    // come back in whatever language was pinned, which is how an English
-    // "ready" got a Tamil answer. Detection now wins whenever the recogniser
-    // returns a language at all; the pinned choice is only the fallback for
-    // the clips it cannot place.
-    void confidence;
-    const detected = langFromCode(code);
-    const chosen = detected ?? langRef.current;
-    if (detected) confidentLangRef.current = detected;
-    if (chosen !== langRef.current) setLang(chosen);
-    return chosen;
+  /**
+   * The language a session runs in, decided once and then held.
+   *
+   * Picking a language in Profile pins it from the first clip. With Auto detect
+   * the first real sentence decides it, and after that nothing moves it: a
+   * single word misheard as English must not turn a Tamil session into English.
+   * The change here does not touch her saved choice, so the next session starts
+   * from what she picked.
+   */
+  function sessionLanguage(code: string | undefined, confidence: number | null, words: number): Lang {
+    const decision = lockLanguage({
+      locked: sessionLangRef.current,
+      auto: autoLangRef.current,
+      picked: langRef.current,
+      detected: langFromCode(code),
+      confidence,
+      words,
+    });
+    sessionLangRef.current = decision.locked;
+    if (decision.decided && decision.lang !== langRef.current) {
+      langRef.current = decision.lang;
+      setLangState(decision.lang);
+    }
+    return decision.lang;
   }
 
   function setTheme(next: ThemeChoice) {
@@ -465,10 +480,13 @@ export default function UdanApp() {
   }
 
   /** The username is the way in and the key to this browser's history. */
-  function saveName(next: string) {
+  function saveName(next: string, kg: number | null = null) {
     const clean = next.trim().slice(0, 24);
     saveDisplayName(clean);
     adoptLegacyHistory();
+    // The weight is written after the name, because it is stored under it.
+    if (kg !== null) saveWeight(kg);
+    setWeightKg(kg);
     setProfileName(clean);
     setHistory(loadHistory());
     setDietPrefs(loadDietPrefs());
@@ -497,6 +515,7 @@ export default function UdanApp() {
     clearOwnerPasscode();
     saveDisplayName("");
     setProfileName("");
+    setWeightKg(null);
     setHistory([]);
     setToday(emptyToday());
     setSession(null);
@@ -522,6 +541,7 @@ export default function UdanApp() {
   // changes. A different date comes back empty, which is the midnight reset.
   useEffect(() => {
     setToday(loadToday());
+    setWeightKg(loadWeight());
   }, [profileName]);
 
   useEffect(() => {
@@ -665,6 +685,7 @@ export default function UdanApp() {
   /* ---------- finish ---------- */
 
   function finishUp(finalState: SessionState) {
+    sessionLangRef.current = null;
     if (restTimerRef.current) window.clearInterval(restTimerRef.current);
     restTimerRef.current = null;
     clearSetTimer();
@@ -709,6 +730,7 @@ export default function UdanApp() {
     stopSpeaking();
     releaseAwake();
     changeMic("idle");
+    sessionLangRef.current = null;
     setSession(null);
     setStarted(false);
     setCoach(null);
@@ -797,11 +819,11 @@ export default function UdanApp() {
         beginSet();
       }
 
-      // Speak with the language the reply was actually written in, not the one
-      // the screen hoped for.
-      const spokenIn = data.lang_used ?? askedIn;
+      // The session language is the only voice this session uses. If the model
+      // wrote the reply in another language, the coach already swapped in the
+      // line from the table in this one.
+      const spokenIn = langRef.current;
       setReplyLang(spokenIn);
-      if (spokenIn !== langRef.current) setLang(spokenIn);
       await say(data.turn.reply_spoken, spokenIn);
 
       if (data.state.phase === "done") {
@@ -851,10 +873,10 @@ export default function UdanApp() {
 
       const form = new FormData();
       form.append("audio", converted.blob, `clip.${extensionForMime(converted.mime)}`);
-      // Always let the recogniser detect: it returns the transcript and the
-      // language together, and that is what makes "ready" in English act like
-      // English even if a language was pinned earlier.
-      form.append("lang", "auto");
+      // Once the session language is decided the recogniser is pinned to it, so
+      // it cannot hand back a different language halfway through. Only a session
+      // still open (Auto detect, nothing said yet) lets it detect.
+      form.append("lang", sessionLangRef.current ?? (autoLangRef.current ? "auto" : langRef.current));
 
       const res = await fetch("/api/stt", { method: "POST", body: form });
       const data = (await res.json()) as {
@@ -872,9 +894,11 @@ export default function UdanApp() {
         );
       }
 
-      const turnLang = adoptDetectedLanguage(
+      const heard = (data.transcript || "").trim();
+      const turnLang = sessionLanguage(
         data.detected_lang ?? data.language_code,
         data.language_probability ?? null,
+        heard.split(/\s+/).filter(Boolean).length,
       );
       setHeardLang(turnLang);
 
@@ -1061,6 +1085,7 @@ export default function UdanApp() {
       startedAt: new Date().toISOString(),
     };
     turnsRef.current = [];
+    sessionLangRef.current = autoLangRef.current ? null : langRef.current;
     setSession(initial);
     setToday((t) => markStarted(t));
     setCoach(null);
@@ -1248,7 +1273,7 @@ export default function UdanApp() {
       </header>
 
       <div className={`screen ${view.phase}`} data-dir={view.dir} key={screen}>
-        {screen === "name" && <LoginScreen initial={profileName} onEnter={saveName} />}
+        {screen === "name" && <LoginScreen initial={profileName} initialWeight={weightKg} onEnter={saveName} />}
 
         {screen === "workouts" && (
           <WorkoutsTab
@@ -1289,7 +1314,9 @@ export default function UdanApp() {
             typeLabel={dietLabel}
             difficulty={difficulty}
             prefs={dietPrefs}
+            weightKg={weightKg}
             onAddPref={addDietPref}
+            onEditWeight={() => go("profile")}
             onVoice={dietVoice}
             onVoiceError={setError}
           />
@@ -1320,6 +1347,11 @@ export default function UdanApp() {
             onOpenHistory={() => openHistory("setup")}
             onOpenOwner={() => go("owner")}
             onLogOut={logOut}
+            weightKg={weightKg}
+            onSaveWeight={(kg) => {
+              saveWeight(kg);
+              setWeightKg(kg);
+            }}
             onVoice={profileVoice}
             onVoiceError={setError}
           />

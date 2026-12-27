@@ -223,6 +223,12 @@ export default function SessionScreen({
           <span className={`voice-dot ${mic}`} aria-hidden="true" />
           <span>{label}</span>
         </div>
+        {!started && (
+          <p className="talk-first">
+            You talk, you don&apos;t tap. Tap the blue button once, then say{" "}
+            <strong>&ldquo;ready&rdquo;</strong>.
+          </p>
+        )}
         <LevelMeter info={meter} mic={mic} paused={micPaused} barsOnly />
         {(micPaused || meter.silent) && (
           <div className="voice-warn">
@@ -255,7 +261,7 @@ export default function SessionScreen({
       <div className="dock">
         <div className="listen-note">
           {!started
-            ? "The session is voice only. One tap starts the microphone, then talk."
+            ? "Voice only. One tap, then your voice runs the whole session."
             : needsTap
               ? "The microphone needs a tap to come back. Everything else is voice."
               : mic === "speaking"
@@ -269,7 +275,7 @@ export default function SessionScreen({
 
         {!started && (
           <button type="button" className="btn btn-primary" onClick={onStart}>
-            Start listening
+            Tap once to start talking
           </button>
         )}
         {started && needsTap && (

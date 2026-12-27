@@ -18,7 +18,9 @@ export default function DietTab({
   typeLabel,
   difficulty,
   prefs,
+  weightKg,
   onAddPref,
+  onEditWeight,
   onVoice,
   onVoiceError,
 }: {
@@ -27,7 +29,10 @@ export default function DietTab({
   typeLabel: string;
   difficulty: string;
   prefs: string[];
+  /** Her weight from the profile step, or null if she skipped it. */
+  weightKg: number | null;
   onAddPref: (pref: string) => void;
+  onEditWeight: () => void;
   onVoice: (text: string) => Promise<string | null> | string | null;
   onVoiceError: (message: string) => void;
 }) {
@@ -35,7 +40,10 @@ export default function DietTab({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const key = useMemo(() => `${type}|${difficulty}|${prefs.join(",")}`, [type, difficulty, prefs]);
+  const key = useMemo(
+    () => `${type}|${difficulty}|${weightKg ?? "nw"}|${prefs.join(",")}`,
+    [type, difficulty, prefs, weightKg],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -44,7 +52,7 @@ export default function DietTab({
       const res = await fetch("/api/diet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, difficulty, prefs }),
+        body: JSON.stringify({ type, difficulty, prefs, weightKg }),
       });
       const data = (await res.json()) as { day?: DietDay; error?: string };
       if (!res.ok || !data.day) throw new Error(data.error || "Could not build the day");
@@ -54,7 +62,7 @@ export default function DietTab({
     } finally {
       setLoading(false);
     }
-  }, [difficulty, prefs, type]);
+  }, [difficulty, prefs, type, weightKg]);
 
   useEffect(() => {
     void load();
@@ -101,6 +109,16 @@ export default function DietTab({
             </div>
             <p className="hint" style={{ marginTop: 8 }}>
               {day.summary}
+            </p>
+            <p className="body-note">
+              {day.basis === "weight" && day.weightKg !== null
+                ? `Protein and calories worked out from your ${day.weightKg} kg. Your level only moves the carbs.`
+                : "A rough range, because there is no weight to work from yet. Add yours and the numbers fit you."}{" "}
+              {day.basis === "weight" ? null : (
+                <button type="button" className="link-btn" onClick={onEditWeight}>
+                  Add weight
+                </button>
+              )}
             </p>
           </div>
 

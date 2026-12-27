@@ -1,438 +1,228 @@
-# Udan (உடன்) — hands-free Tamil voice gym coach
+# Udan (உடன்)
 
-Built on Sarvam AI for the Sarvam Year-End Hackathon, **Hit the Gym** track.
+A hands-free, voice-first gym coach. You say what you are training, Udan builds the session,
+coaches every set out loud in your language, and saves what you finished.
 
-You say your goal out loud. Udan builds the session, calls every set and rest out loud in your
-language, runs a timer for each set, takes your reps by voice, answers "why is this exercise here?",
-swaps the movement when something hurts, and saves the session so the next one is a little harder.
+Built for the **Sarvam AI Year-End Hackathon**, Hit the Gym track.
 
-- **Language choice.** Tamil, Hindi, Telugu, Kannada or Malayalam for the voice, picked on the setup
-  screen. The screen itself stays English.
-- **A timer per set.** It counts the set, pauses when you say stop, and the next exercise is one word away.
-- **How to do it.** Every exercise card shows the setup, the movement and the one mistake to avoid.
-- **Equipment pictures.** Drawn as inline SVG, one per equipment type, so they load instantly and work offline.
-
-**The screen is in English. The voice is in the language she picked.** Every line the coach says exists
-twice, in one place: `en` for the screen, and the spoken version for the speaker. Nothing non-English is
-ever printed, and nothing English is ever sent to the voice model.
-
-| Part | Sarvam product |
-| --- | --- |
-| Voice in | Saaras `saaras:v4`, `mode: translate` — she speaks her language, the screen gets English. The phone converts each clip to 16 kHz mono WAV before upload (REST caps at 30s) |
-| Thinking | 105B — `sarvam-105b-conversations` while coaching, `sarvam-105b` for the plan |
-| Voice out | Bulbul `bulbul:v3`, voice `ishita`, `ta-IN` |
+**Live:** https://udan-umber.vercel.app
 
 ---
 
-## 1. Where the API key goes (read this first)
+## What it does
 
-The key goes in **two places only**. Never in the code, never in GitHub.
+You open it, type a name, and then you never have to touch the screen again. The phone stays in your
+pocket or on the floor and the session runs on voice:
 
-**A. Local testing** — make a file called `.env.local` in the project folder, next to `package.json`:
+1. Say what you are training ("leg day, forty minutes", or just tap a muscle on the body map).
+2. Udan builds a session from a catalogue of 30 movements, filtered to your level.
+3. It greets you by name, calls the exercise, the sets and the dose, and arms a timer that starts
+   when you say ready.
+4. You say "ready", do the set, and say your reps when you finish. It logs them and starts the rest.
+5. Mid-set you can say "stop", "how many sets left", "why this exercise", "swap it", "my knee hurts",
+   or "next exercise". It answers out loud.
+6. At the end the session is saved, points and a streak are added, and the next session is built
+   from the last one.
 
-```
-SARVAM_API_KEY=sk_your_key_here
-```
-
-A template is in this zip: `.env.local.example`. Copy it, rename to `.env.local`, paste your key after the `=`.
-
-**B. On Vercel** — Project → **Settings → Environment Variables → New**
-
-- Name: `SARVAM_API_KEY`
-- Value: your key
-- Environments: Production, Preview, Development
-
-Then **Deployments → ⋯ → Redeploy**. A running deployment does not see a new variable until it is rebuilt.
-
-Two notes about your existing project:
-
-- It already has a variable called `SARVAM_KEY`. The code reads `SARVAM_API_KEY` first and falls back to
-  `SARVAM_KEY`, so the deploy keeps working whichever name you use. Both live in `lib/sarvam.ts`.
-- `UDAN_CODE` from the old HTML version is no longer used. You can delete it.
-
-`.env.local` is in `.gitignore`, so the key cannot be committed by accident.
-
-The old `index.html` and Python file in the repo are not used by this version. Delete them when you copy
-these files in, so the repo has one app in it.
+The screen is in English. The voice is in the language you pick: Tamil, Hindi, Telugu, Kannada,
+Malayalam, or auto-detect. Every line the coach can say exists twice in one table, an English
+version for the screen and a spoken version for the speaker, so nothing English is ever sent to the
+voice model and nothing non-English is ever printed.
 
 ---
 
-## 2. Run it locally
+## The voice loop
 
-Needs **Node 18.18 or newer** (`node -v`). Chrome is the best browser for the mic.
+The hard part of a hands-free coach is not the model call, it is the turn taking. What is actually
+built:
+
+- **One tap starts everything.** Browsers only allow audio and the microphone inside a user gesture,
+  so the session screen has one tap that unlocks audio, opens the mic and greets you. After that the
+  mic stays open.
+- **Half duplex.** The listener is muted while the coach is speaking, so the coach never transcribes
+  its own voice through the speaker.
+- **Barge-in.** If you start talking while it is speaking, it stops mid-sentence and listens. The
+  pending speech promise resolves rather than hanging, so the next turn is not stuck behind it.
+- **Continuous listening with a speech gate.** Clips are cut on silence, converted to 16 kHz mono WAV
+  on the phone, and sent to the speech model. A clip with no speech in it is dropped without a
+  request.
+- **Language per turn.** The first greeting is always English (it is the one line she has not spoken
+  yet). After that, every turn follows the language the recogniser heard, and the reply is written
+  and spoken in that language.
+- **Self-recovery.** If the microphone is suspended (screen lock, tab switch, a phone call), it
+  retries twice on its own before asking for a tap, and it keeps a wake lock while a session runs.
+
+---
+
+## How Sarvam is used
+
+Every Sarvam call in the project lives in `lib/sarvam.ts`. Nothing else imports `api.sarvam.ai`, and
+the key is read from the server environment only, never sent to the browser.
+
+| Part | Model | Used for |
+| --- | --- | --- |
+| Speech in | `saaras:v4`, mode `translate`, `language_code=unknown` for auto-detect | Turning a spoken clip into the line the screen shows and the coach acts on |
+| Voice out | `bulbul:v3`, named speaker per language (e.g. `ishita` for `ta-IN`) | Every line the coach says, in her language, at a pace tuned for a gym floor |
+| Thinking, mid-set | `sarvam-105b-conversations` | The live coaching turn: understand the reply, decide the intent, write the line in her language |
+| Thinking, planning | `sarvam-105b` | Building the session from her goal, her level and her last session |
+| Thinking, diet | the chat model through the same client | One day of eating that follows the training day, with a local fallback |
+
+Model names are overridable by environment variable (`SARVAM_STT_MODEL`, `SARVAM_TTS_MODEL`,
+`SARVAM_CHAT_MODEL`, `SARVAM_PLAN_MODEL`, `SARVAM_TTS_SPEAKER`), so swapping a model is a config
+change, not a code change.
+
+Two things keep the app honest when the model is slow or unreachable:
+
+- **Deterministic voice commands first.** "Stop", "next", "repeat", "sixty five for eight", "my knee
+  hurts" and the rest are parsed locally, without a model call. The model is only asked when the
+  grammar finds nothing.
+- **Local fallbacks.** A plan, a diet day and a coaching line all have a hand-written fallback, so a
+  Sarvam outage costs quality, not the session.
+
+---
+
+## What is in the app
+
+Five tabs.
+
+- **Workouts.** The home screen. A body map where one muscle lights up and writes the goal, a goal
+  box you can type or speak into, and a "Today" strip that says what is left of today's plan. After
+  6pm, if today's plan is not done, one dismissible line names what is left. A rest day says so and
+  stays quiet.
+- **Plan.** The week, Monday to Sunday, with rest days. Each day lists its movements with sets and
+  dose, holds read in seconds ("Plank 2 × 30s"), and a Start button for today.
+- **Diet.** One day of eating that follows the training day and her food preferences, given as
+  ranges. Protein and calories are worked out from the weight she enters at the profile step (or in
+  Profile later): 1.6 to 2.0 g of protein per kg on a training day, 1.4 to 1.7 on a rest day. With no
+  weight saved it falls back to a range for her level and says so. It says plainly on the screen that
+  it is general guidance, not medical or dietetic advice.
+- **Progress.** Sessions, sets and reps all time, a volume line, personal bests per movement, and a
+  body measurement log with weight and body fat. Only days you actually logged appear.
+- **Profile.** Name, weight, training level, appearance, coach voice, history, log out, and the
+  owner view.
+
+Other things that are built and not decoration:
+
+- **Level per movement.** Beginner, intermediate and advanced change the movements, the sets, the
+  rest and the dose, not just the label. A beginner is not handed barbell work.
+- **Holds are held.** Plank, side plank, wall sit, hollow hold, farmer's carry and dead hang carry a
+  time unit through the plan, the session screen and the spoken line, and scale in seconds.
+- **Today tracking.** The day is marked done only by a session run to the end. Stopping partway
+  discards the session; the sets you already logged still count toward the strip.
+- **History.** Finished sessions with their sets, points and a streak. Stored in the browser, and in
+  Postgres when a database is configured.
+- **Owner view.** You are both the owner and a user. Profile, then Owner view, then a passcode shows
+  every user, when they were last seen, their session count and their recent sessions. The same data
+  is at `/admin`. Both are gated by `ADMIN_PASSCODE` on the server; nothing is returned without it.
+
+---
+
+## Stack
+
+- **Next.js 15** App Router, **React 19**, **TypeScript**, plain CSS with tokens and a real dark mode.
+  No UI framework, no animation beyond a button press and a loading bar.
+- **Sarvam AI** for speech to text, text to speech and the chat model, behind `lib/sarvam.ts`.
+- **Postgres** (`pg`) for sessions, optional: with no `DATABASE_URL` the app uses the browser's
+  localStorage and says nothing alarming.
+- **Vercel** for hosting. The app is installable to a phone home screen and opens full screen.
+
+---
+
+## Run it locally
 
 ```bash
+git clone https://github.com/ShreyaLakshmi11/udan
+cd udan
 npm install
-cp .env.local.example .env.local     # then open .env.local and paste your key
+```
+
+Create `.env.local` next to `package.json` (it is gitignored):
+
+```
+SARVAM_API_KEY=your_key_here
+```
+
+Get a key from https://dashboard.sarvam.ai. Then:
+
+```bash
 npm run dev
 ```
 
-Open <http://localhost:3000>.
+Open http://localhost:3000. Without a key the app still builds a plan and runs the screens, and the
+voice is what is missing.
 
-The header shows a green **Sarvam ready** pill when the server can see the key. If it says **Key needed**,
-the file is missing, the name is wrong, or the dev server was already running before you created it
-(stop it with `Ctrl+C` and run `npm run dev` again).
+Optional variables, by name only:
 
-Without a key the app still opens and still builds a plan (the local plan builder needs no key), but the
-session itself is voice, so there is nothing to click through until the key is in. That is deliberate: the
-product is the microphone.
+| Variable | What it does |
+| --- | --- |
+| `SARVAM_API_KEY` | Sarvam key. Required for voice. `SARVAM_KEY` is also accepted. |
+| `DATABASE_URL` | Postgres connection string. Without it, history stays in the browser. The tables are created on first use. |
+| `ADMIN_PASSCODE` | Turns on `/admin` and the in-app owner view. Without it both answer "owner view is off". |
+| `UDAN_DAILY_CALL_CAP` | Caps Sarvam calls per day for the whole deploy (default 400), with a per-IP rate limit on top. |
 
----
-
-## 3. Deploy to Vercel
-
-```bash
-git add -A
-git commit -m "Udan: full Next.js build with the voice loop"
-git push
-```
-
-Then check one setting, because this repo used to be plain HTML + Python:
-
-> **Project → Settings → Build & Development Settings**
-> **Framework Preset = Next.js.** Clear any **Output Directory** override.
-
-Then redeploy. Your URL stays <https://udan-umber.vercel.app>.
+The database is created by the app, not by hand: three tables (`users`, `sessions`, `sets`) are made
+on the first request that needs them.
 
 ---
 
-## 4. The one file that talks to Sarvam
+## Data and privacy
 
-**`lib/sarvam.ts`**
-
-Every Sarvam call is in that file:
-
-- `transcribeAudio(blob)` — speech to text (Saaras)
-- `synthesizeSpeech(text)` — text to speech (Bulbul)
-- `synthesizeSpeech()` — Bulbul, WAV at 22050 Hz, pace 1.08, preprocessing on so "60 kg" is read as words
-
-**Choosing the voice.** `npm run voices` writes the three lines a workout actually says into
-`voice-samples/`, once per candidate speaker. Play them, pick the one that sounds like a person coaching
-you, then set `SARVAM_TTS_SPEAKER=<name>` in `.env.local` and in Vercel. Pace is `SARVAM_TTS_PACE`
-(default 1.08); raise it if the coach still drags, lower it if it sounds rushed.
-
-- `chat()` / `chatJson()` — the 105B chat models
-- `parseJsonLoose()` — pulls the JSON object out of a model reply
-
-Model names sit in one object at the top, so swapping the voice or the model is a one-line change:
-
-```ts
-export const MODELS = {
-  stt: "saaras:v4",
-  sttMode: "translate",             // Tamil speech -> English text for the screen.
-                                    // Use "transcribe" to keep her words in Tamil script.
-  tts: "bulbul:v3",
-  ttsSpeaker: "ishita",             // fallback voice; lib/lang.ts picks per language
-  chat: "sarvam-105b-conversations",
-  chatPlan: "sarvam-105b",
-  language: "ta-IN",
-};
-```
-
-**Audio format.** Sarvam's speech-to-text takes wav, mp3 and raw pcm_s16le. Phones do not record any of
-those: Chrome on Android records `webm/opus`, iOS Safari records `mp4/aac`. So the browser converts every
-clip before uploading it — `lib/wav.ts` decodes the recording with the Web Audio API, downmixes it to
-mono, resamples it to 16 kHz through an `OfflineAudioContext`, and writes a 16-bit PCM WAV by hand. No
-server work, no ffmpeg, nothing to install. If a browser refuses to decode the clip, the original file is
-sent instead, so it behaves no worse than before.
-
-On the server side, a 400 from Sarvam is now a real error and is shown as-is (its own message, on the red
-line). Only a 5xx is retried, once.
-
-The other half of the language split is **`lib/lines.ts`**. A `Line` is `{ en, ta }`, and every canned
-line the app says is written once there, in both languages. The exercise catalog in
-`lib/exercises.ts` follows the same shape: `name_en` / `name_ta`, `cue_en` / `cue_ta`,
-`why_en` / `why_ta`. The coaching model is asked for `reply_en` and `reply_ta` in the same JSON, and
-the server refuses a turn where only one of them arrived.
-
-Nothing else in the project calls `api.sarvam.ai`. The key stays on the server; the browser only ever
-talks to the four routes below, and none of them return the key.
+- There are no accounts and no passwords. A username is a local key on the phone; a random device
+  token, hashed on the server, is what finds that name's sessions. No route takes a username from
+  the URL, so one person cannot read another's history by naming them.
+- The Sarvam key never reaches the browser. Every call is made from a route handler.
+- Audio is converted and sent for transcription; nothing is stored server side beyond the session
+  rows: day, focus, sets, reps, points, level, and one row per set.
+- The owner passcode is kept in that tab's sessionStorage only, and logging out clears it.
 
 ---
 
-## 5. How it is put together
+## What is deliberately not built
+
+- **Camera or form checking.** An earlier build used the camera to watch a lift. It was removed on
+  purpose: it was unreliable, and it fought the hands-free idea. Reps are what you say they are.
+- **Accounts.** No email, no password, no password reset. The username is the account.
+- **Offline use.** The app needs the network to talk to Sarvam. History falls back to the browser,
+  but the session itself is not offline.
+- **Push notifications.** The 6pm nudge is a line inside the app, not a notification, and it asks for
+  no permission.
+- **A native app.** It is a web app installed to the home screen, not an App Store or Play Store
+  build.
+- **Nutrition beyond the diet tab.** No calorie counting, no macro tracking, no food database.
+- **Trainer or multi-user coaching.** The owner view lists users; it does not coach them.
+- **Social features.** No feed and no leaderboard. There is one Share on X button on the history
+  screen, which opens a pre-filled post with your real numbers, and nothing else.
+
+Also true, and worth saying: the diet tab gives general guidance rather than medical or dietetic
+advice, the plan is a model's output shaped by a fixed catalogue, and the app has been tested on one
+phone and in desktop Chrome, not across devices.
+
+---
+
+## Repo layout
 
 ```
-app/
-  page.tsx                 the app shell
-  globals.css              all styling (dark, mobile first, Noto Sans Tamil)
-  api/stt/route.ts         mic clip  -> Tamil transcript
-  api/tts/route.ts         Tamil text -> WAV audio
-  api/plan/route.ts        goal (+ last session) -> today's plan
-  api/coach/route.ts       one coaching turn: what she said -> reply + new state
-  api/session/route.ts     save one finished workout (Postgres, optional)
-  api/history/route.ts     the last 20 workouts for this device
-  api/history/[id]/route.ts  one workout with every set
-  api/health/route.ts      is the key visible to the server? is a database there?
-components/
-  UdanApp.tsx              the whole flow: setup -> plan -> session -> done
-  NameGate.tsx             the first screen: a name, nothing else
-  LangPicker.tsx           the voice language chips
-  EquipmentIcon.tsx        the five equipment drawings (inline SVG)
-  PlanScreen.tsx           the plan, before you start
-  SessionScreen.tsx        current exercise, mic, rest timer
-  DoneScreen.tsx           summary, saved to history
-  HistoryScreen.tsx        past sessions from the server (or the browser)
-  MicButton.tsx            the big mic, with its states
-  VoiceInput.tsx           small mic for the goal field
+app/            routes and pages
+  api/          sarvam proxies (stt, tts), plan, coach, diet, session, history, admin, health
+  admin/        the owner page
+components/     screens: workouts, plan, diet, progress, profile, session, done, history, owner
 lib/
-  sarvam.ts                every Sarvam call  <-- the file to change
-  lang.ts                  the languages Udan can speak, voices and codes
-  lines.ts                 every canned line, English + every spoken language
-  wav.ts                   phone recording -> 16 kHz mono WAV
-  coach.ts                 prompts, plan builder, the session state machine
-  exercises.ts             the exercise catalog with proper Tamil names
-  recorder.ts              mic recording with silence detection
-  player.ts                audio playback, one <audio> element
-  storage.ts               session history in localStorage (the offline copy)
-  db.ts                    Postgres connection, schema, device token -> user id
-  device.ts                the device token and display name in localStorage
-  historyApi.ts            the browser side of /api/session and /api/history
+  sarvam.ts     the only file that talks to Sarvam
+  coach.ts      the coaching turn, voice commands, plan building
+  exercises.ts  the movement catalogue: names in five languages, level, unit, how-to
+  week.ts       the seven-day plan and the session built from a day
+  lines.ts      every spoken line, once per language
+  today.ts      the day's done and left, per username per date
+  diet.ts       the diet day and its local fallback
+  db.ts         Postgres, optional
+  storage.ts    localStorage: history, measurements, preferences
+public/         icons and the logo
+scripts/        audition-tts.mjs, for listening to voices while tuning
 ```
 
-Three decisions worth knowing:
-
-1. **The server owns the session.** The model returns an intent (`log_set`, `swap`, `pain`, `explain`,
-   `finish`) and a Tamil line. The server moves the cursor, logs the reps and picks the replacement
-   exercise. A model that misreads the room can be wrong about the words; it cannot corrupt the session.
-2. **Exercises come from a fixed catalog** (`lib/exercises.ts`) with the English and Tamil name written
-   out for each. The model picks ids, never invents an exercise, so the Tamil is always spelled right
-   and the English on screen is always the same wording.
-3. **One data edit adds a language.** `lib/lang.ts` lists the languages, `lib/lines.ts` holds the
-   spoken lines and the per-movement coaching cues, and `lib/exercises.ts` holds each exercise's name in
-   every language. The session logic, the timer and the routes never change.
-
-4. **Nothing hard-fails.** No key, no network, model returns junk: the plan falls back to a local plan,
-   the coach falls back to keyword replies, the buttons work without any API call. The session always
-   finishes.
-
 ---
 
-## 6. Voice commands
+## Credits
 
-| You say | What happens |
-| --- | --- |
-| "ready" / "go" | The set timer runs |
-| "stop" / "wait" | The set timer pauses |
-| "ten reps" / "பத்து ரெப்" | The set is logged, the rest timer starts |
-| "finish" / "next exercise" | Moves to the next exercise |
-| "why" / "how do I do this" | Explains the position and the mistake to avoid |
-| "my back hurts" | Stops that movement and swaps in a safe one |
-| "end workout" | Ends the session |
-
-The session screen has no buttons, no text box and no tap targets: it is state on screen and speech in.
-The single tap in the whole session is **Start listening**, which the browser requires before it will open
-the microphone, plus the same button again if the mic is refused or the phone pauses it.
-
-## 7. Demo script (what to record)
-
-1. Open the site on the phone. Tap the mic and say (in Tamil):
-   *"இன்னிக்கு கால் டே, நாற்பது நிமிஷம், டம்பெல் மட்டும் இருக்கு."*
-   → the plan appears in English, and it reads the first exercise out loud in Tamil.
-2. Say *"ரெடி"* → the set starts, the mic comes back on by itself.
-3. Finish a set and say *"பத்து ரெப்"* → the reps are logged, the rest timer starts, and it calls the next set.
-4. Ask *"இது எதுக்கு?"* → it explains why that exercise is in today's plan.
-5. Say *"முதுகு வலிக்குது"* → it stops that movement and swaps in a safe one.
-6. Say **முடி** ("finish") → the summary, saved for next time.
-
-The screen is the fallback, the voice is the product: after you say *"ரெடி"* you should not have to
-touch the phone again until the session ends.
-
----
-
-## 8. If something goes wrong
-
-| What you see | What it means |
-| --- | --- |
-| Header says **Key needed** | `.env.local` missing or misnamed, or the dev server started before you made it. Restart it. |
-| Red banner: *No Sarvam API key on the server* | Same thing, but the request reached the server. Check the variable name. |
-| Sarvam 401 | The key is wrong or was rotated. Paste it again. |
-| Sarvam 402 | The Sarvam account is out of credits. |
-| Sarvam 429 | Too many requests in a minute. Wait a few seconds. |
-| "Microphone blocked" | The browser blocked the mic. Chrome → the padlock → Site settings → Microphone → Allow. |
-| "Didn't catch that" repeats | Speak a little louder and closer, right after the mic lights up. A clip with no speech in it is dropped on the phone, so it never costs an API call. |
-| "Speech to text failed (400) — …" | The line after the dash is Sarvam's own message, so read it out. It is passed straight through, not summarised. |
-| "Preparing audio…" sits there | It is converting the clip to WAV. A second or two is normal; a long pause means the browser could not decode the recording, and it falls back to uploading the original. |
-| Her words show up in Tamil script instead of English | `sttMode` in `lib/sarvam.ts` is set to `transcribe`; it ships as `translate`. |
-| No sound on iPhone Safari | Tap the mic once first (that unlocks audio), and check the silent switch. |
-| Vercel build fails / "No framework detected" | Set **Framework Preset = Next.js** and clear the Output Directory. |
-| Plan looks generic | That is the offline plan, which appears when the model call failed. Check the key and the credits. |
-
----
-
-## 9. Limits
-
-- The set timer is a pace guide, not a rep counter. It estimates from the target reps (4 seconds each,
-  or the seconds written in the plan) and it never decides anything about your session.
-- General training guidance, **not medical advice**. The coach stops a movement when it hears pain words,
-  but it cannot catch every phrasing. If something hurts, stop.
-- One clip per sentence: Sarvam's REST speech endpoint takes up to 30 seconds, so the app records short
-  clips and stops on silence.
-- History lives in the browser (`localStorage`), so it is per device. The next session gets harder from
-  that history.
-- Needs internet, a mic, and the screen on (the mic needs the tab in the foreground).
-
-### Cost guard (so a public link cannot drain your Sarvam balance)
-
-Every call to `/api/stt`, `/api/tts`, `/api/plan` and `/api/coach` passes one cheap in-memory check
-in `lib/limits.ts` before it reaches Sarvam:
-
-| Limit | Value | What the app says when it trips |
-| --- | --- | --- |
-| Per device | 60 calls a minute | "Too many requests from this device. Try again in a minute." |
-| All devices | 400 calls a day | "Udan has used up today's voice budget. Try again tomorrow." |
-
-Both come back as HTTP 429 with `{"error", "detail", "status"}`, the same shape the routes already
-use, so the message appears in the red bar at the top of the screen. Blocked calls are not counted,
-so a blocked client cannot extend its own window. `GET /api/health` reports the state:
-`limits: { dailyCap, usedToday, perIpPerMinute }`.
-
-To raise or lower the daily cap, set `UDAN_DAILY_CALL_CAP` in `.env.local` and in Vercel (min 20,
-default 400). One voice turn costs 3 calls (speech to text + coach + text to speech) and one spoken
-cue costs 1, so a full workout is roughly 60 to 100 calls: the default 400 is about four to six full
-sessions a day. The counter is per server process, so a cold start or a second serverless instance
-starts its own count; treat 400 as a soft ceiling, not a hard bill.
-
----
-
-## 10. History in Postgres (optional, and worth it)
-
-Session history is the one thing a judge can click after the demo. It is stored in Postgres when a
-database is configured, and in the browser when it is not. Nothing else in the app changes either way.
-
-### What it stores
-
-| Table | Columns |
-| --- | --- |
-| `users` | `id`, `display_name`, `created_at` |
-| `sessions` | `id`, `user_id`, `started_at`, `finished_at`, `focus`, `language`, `total_sets`, `total_reps`, `duration_seconds` |
-| `sets` | `id`, `session_id`, `exercise_key`, `set_index`, `reps`, `completed_at`, `form_flags` |
-
-The tables create themselves on the first history call (`create table if not exists` in `lib/db.ts`), so
-there is no SQL to run and no migration step.
-
-### How you become a user, with no login
-
-On the first visit the browser mints a random device token and keeps it in `localStorage`. Every history
-call sends it in an `x-udan-device` header. The server stores only a SHA-256 hash of it, and that hash is
-the `users.id`. No password, no email, nothing to forget. The optional display name lives next to it and
-is shown on the history screen; you set it once with the "Add" button there.
-
-Consequence worth knowing: a different browser, or clearing site data, is a different user with its own
-history. That is the trade for having no login.
-
-### Turn it on in Vercel (what she clicks)
-
-1. Open the project on vercel.com, then the **Storage** tab.
-2. **Create Database** -> choose **Postgres** (Neon, Supabase or Vercel's own all work; the free tier is
-   plenty).
-3. On the database page, **Connect** it to the `udan` project, and pick **all environments**.
-4. Vercel adds the connection string to the project's environment variables by itself, as
-   `DATABASE_URL` or `POSTGRES_URL` (the code reads either, plus the pooled variants).
-5. **Deployments** -> the newest one -> **Redeploy**. Environment variables only take effect on a new
-   build.
-
-No connection string is typed by hand anywhere.
-
-### How to tell it worked
-
-- `https://udan-umber.vercel.app/api/health` shows `"db":{"configured":true,"source":"DATABASE_URL"}`.
-- Finish a session, open **See your history**: the footer says "Stored in Postgres on the server."
-- Vercel -> **Logs**: `POST /api/session 200` right after the session ends.
-- In the database's SQL console: `select count(*) from sessions;` goes up by one per workout.
-
-### Running locally with a database
-
-Paste a connection string into `.env.local` as `DATABASE_URL` and restart `npm run dev`. Leave it out and
-history stays in the browser, which is the default.
-
-### The routes
-
-| Route | What it does |
-| --- | --- |
-| `POST /api/session` | Saves one finished workout and its sets. Idempotent: sending the same session id twice does not duplicate it. |
-| `GET /api/history` | The last 20 workouts for this device, newest first, with a per-exercise summary. |
-| `GET /api/history/[id]` | One workout with every set, only for the device that owns it. |
-
-All three return the same `{ error, detail, status }` shape as the Sarvam routes when something goes
-wrong, and none of them touch the Sarvam counter: database calls are not voice calls, so the daily cap in
-`lib/limits.ts` only ever counts `/api/stt`, `/api/tts`, `/api/plan` and `/api/coach`.
-
----
-
-## 11. Language: the reply follows what she said
-
-Every clip goes to Sarvam with `language_code=unknown`, which is Sarvam's own auto-detect mode. The
-response carries the language it heard (`language_code`) and how sure it is (`language_probability`), and
-Udan answers in that language: the spoken line, the coach voice, the whole turn.
-
-- This is per utterance, not per profile. An English "ready" gets an English "Timer running. Go." A Tamil
-  "ரெடி" gets the Tamil line, in the same session, one after the other.
-- The language chips are a fallback, not an override: a pinned language is what the coach uses for a clip
-  the recogniser cannot place. Tapping one never makes an English sentence come back in Tamil.
-- The transcript on screen stays English: the STT call runs in `translate` mode, so whatever she speaks
-  arrives in English regardless of the language she said it in.
-
-## 12. Points, streaks and levels
-
-Everything is derived from the history that already exists, so points cannot drift from the sessions and
-nothing is awarded that she did not do. There is no separate score table.
-
-| Rule | Points |
-| --- | --- |
-| Finish a session | 25 |
-| Every set logged | 2 |
-| Streak bonus, once the streak is 2+ days | 5 per day in the current streak |
-
-Levels: First rep (0), Warm-up (120), Regular (300), Committed (550), Strong (900), Relentless (1400),
-Udan (2000). The next level is always shown as a real number of points away.
-
-Where it shows: a points/streak/level strip on the first screen (tap it to open history), a points card at
-the top of the history screen, and the reward moment when a session ends (points counted up, streak, next
-level, then the summary; tap the card to skip the count).
-
-With Postgres configured the numbers come from the server history (last 20 sessions). Without it they come
-from the browser copy (last 10 sessions), so the fallback still shows points.
-
----
-
-## What is in this build (round 6)
-
-**Profile, no login.** First open asks for a name and nothing else. It is stored in this browser
-(`udan.name.v1`), shows in the header, greets her out loud on the next open ("Hello Shreya"), and
-signs the reward screen. No password, no email, no account.
-
-**Voice only, one tap in.** The plan goes straight into the session. One tap opens the microphone, and
-after that the screen is state, not controls: exercise, set, reps, the clock, what it heard, what it said,
-and the mic state. No Repeat, no Skip, no Finish, no text box. Skip, next, repeat, finish and every rep count
-arrive as speech.
-
-**It coaches through the set.** When she says "ready" the clock starts and the coach keeps talking: one
-short clause every 20 to 25 seconds, never the same line twice in a row, in her language ("two more, stay
-tight", "halfway", "breathe out"). It stops the moment it needs to listen, and the end of the rest gets a
-clear call before the next set.
-
-**It answers at once.** A clip that ends is acknowledged with a tick in the same frame, before anything is
-uploaded, so the turn never opens with dead air. Commands are parsed on the device and answered from a
-cache: no model call, no wait for a transcript to be interpreted. The lines a set needs are fetched while
-she is still getting under the bar.
-
-**Training level.** Beginner / Intermediate / Advanced on the setup screen, remembered per profile
-(`udan.difficulty.v1`). It changes the plan for real: sets, reps, rest and the kind of lift are scaled
-in `lib/difficulty.ts`, the coach's wording changes with it, and a harder session earns more points
-(beginner ×1, intermediate ×1.15, advanced ×1.3) on the same level thresholds.
-
-**Day and night.** A toggle in the header. Light mode has its own palette (cream ground, near-black
-ink, darker coral and amber that pass contrast on light), not an inverted dark theme. The system
-preference decides on the first visit, then her choice wins (`udan.theme.v1`).
-
-**Language, end to end.** With Auto selected the clip is sent with `language_code=unknown`; Sarvam's
-top detected language is adopted regardless of confidence (short clips used to be quietly answered in
-Tamil); the coach is asked for that language; and the reply is checked to actually be in it before it
-is spoken. If the model returns the wrong language, the written line for that language is used
-instead, so the text and the voice can never disagree. The session shows what was heard and what
-language it answered in.
-
-**The microphone is visible.** A live level meter shows what the mic is hearing, and a clip now ends
-on silence the way it should: the fix for "I said ready and it did not hear me" was that an automatic
-capture never finished, so every clip was thrown away as "no speech" after 18 seconds.
+Speech to text, text to speech and the chat model are **Sarvam AI** (`saaras:v4`, `bulbul:v3`,
+`sarvam-105b`). Everything else in this repository was built for the hackathon.

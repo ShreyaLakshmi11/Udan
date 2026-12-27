@@ -1938,10 +1938,6 @@ path.body-part.on {
   color: var(--muted);
 }
 
-.share-btn {
-  gap: 8px;
-}
-
 /* level up */
 .levelup {
   position: fixed;
@@ -2518,4 +2514,99 @@ path.body-part.on {
 :root[data-theme="dark"] line.body-part.on,
 line.body-part.on {
   stroke: var(--red);
+}
+
+/* ---------- weight, at the profile step and in Profile ---------- */
+
+.weight-field {
+  margin-top: -4px;
+}
+
+.weight-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.weight-input {
+  width: 88px;
+  height: 40px;
+  padding: 8px 10px;
+  text-align: right;
+  font-size: 16px;
+}
+
+/* ---------- the one hint at the start of a session ---------- */
+
+.talk-first {
+  max-width: 260px;
+  margin: 4px auto 0;
+  text-align: center;
+  font-size: 16px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.talk-first strong {
+  font-weight: 700;
+}
+
+/* ---------- the week's board ---------- */
+
+.board-row {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--hair);
+}
+.board-row:last-of-type {
+  border-bottom: 0;
+}
+.board-row.me {
+  margin: 0 -8px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border-bottom-color: transparent;
+}
+.board-rank {
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.board-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-points {
+  text-align: right;
+  font-size: 15.5px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.board-points em {
+  display: block;
+  font-style: normal;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+/* ---------- share controls ---------- */
+
+.score-share {
+  margin-top: 12px;
+}
+.share-btn {
+  width: 100%;
+  justify-content: center;
+  gap: 8px;
 }

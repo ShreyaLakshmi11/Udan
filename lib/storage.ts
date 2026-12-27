@@ -104,6 +104,34 @@ export type { SessionPlan };
 
 /* ---------------------------------------------------------------- measurements --- */
 
+const WEIGHT_KEY = "udan.weight.v1";
+
+/** The weight she typed at the profile step, or in Profile later. Per username. */
+export function loadWeight(): number | null {
+  if (typeof window === "undefined") return null;
+  const slug = userSlug();
+  if (!slug) return null;
+  try {
+    const raw = window.localStorage.getItem(`${WEIGHT_KEY}.${slug}`);
+    const n = raw ? Number(raw) : NaN;
+    return Number.isFinite(n) && n >= 25 && n <= 250 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveWeight(kg: number | null): void {
+  if (typeof window === "undefined") return;
+  const slug = userSlug();
+  if (!slug) return;
+  try {
+    if (kg === null) window.localStorage.removeItem(`${WEIGHT_KEY}.${slug}`);
+    else window.localStorage.setItem(`${WEIGHT_KEY}.${slug}`, String(Math.round(kg * 10) / 10));
+  } catch {
+    /* storage blocked */
+  }
+}
+
 const MEASURE_KEY = "udan.measure.v1";
 
 export interface Measure {

@@ -54,7 +54,9 @@ export default function LangPicker({
       </div>
       {compact ? null : (
         <p className="hint" style={{ marginTop: 8 }}>
-          The coach answers in whatever language you spoke. Picking one sets the voice for clips the mic cannot place.
+          {langAuto
+            ? "The first thing you say in a session sets the language, and it stays that way until the session ends. The greeting is in English."
+            : `The coach speaks ${LANGS.find((l) => l.id === value)?.label ?? ""} every turn, for the whole session. It will not switch on its own.`}
         </p>
       )}
     </div>

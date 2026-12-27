@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { getExercise, nameEn } from "@/lib/exercises";
 import VoiceRow from "./VoiceRow";
+import Leaderboard from "./Leaderboard";
 import { progressGreeting } from "@/lib/tabVoice";
 import { loadHistory, loadMeasures, saveMeasure, type Measure } from "@/lib/storage";
 import { statsFrom } from "@/lib/gamify";
@@ -181,6 +182,8 @@ export default function ProgressTab({
   return (
     <div>
       <h1 className="screen-title">Progress</h1>
+
+      <Leaderboard />
 
       <div className="section-head">
         <span className="section-title">All time</span>

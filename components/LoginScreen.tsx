@@ -12,12 +12,16 @@ import { useEffect, useRef, useState } from "react";
  */
 export default function LoginScreen({
   initial,
+  initialWeight,
   onEnter,
 }: {
   initial: string;
-  onEnter: (username: string) => void;
+  /** Her weight from a previous profile step, if she gave one. */
+  initialWeight: number | null;
+  onEnter: (username: string, weightKg: number | null) => void;
 }) {
   const [value, setValue] = useState(initial);
+  const [weight, setWeight] = useState(initialWeight === null ? "" : String(initialWeight));
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -27,11 +31,17 @@ export default function LoginScreen({
 
   const clean = value.trim().slice(0, 24);
   const switching = initial.trim().length > 0;
+  // One optional number, checked against a human range. Blank stays blank.
+  const weightNumber = Number(weight.replace(",", "."));
+  const weightKg =
+    weight.trim() && Number.isFinite(weightNumber) && weightNumber >= 25 && weightNumber <= 250
+      ? Math.round(weightNumber * 10) / 10
+      : null;
 
   const enter = () => {
     if (!clean) return;
     inputRef.current?.blur();
-    onEnter(clean);
+    onEnter(clean, weightKg);
   };
 
   return (
@@ -65,13 +75,32 @@ export default function LoginScreen({
         <span className="name-preview">{clean ? `In as ${clean}` : "No password needed"}</span>
       </div>
 
+      <div className="name-field weight-field">
+        <input
+          className="name-input"
+          value={weight}
+          inputMode="decimal"
+          enterKeyHint="go"
+          placeholder="weight in kg"
+          aria-label="Weight in kilograms, optional"
+          onChange={(e) => setWeight(e.target.value.replace(/[^0-9.,]/g, "").slice(0, 5))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") enter();
+          }}
+        />
+        <span className="name-preview">
+          {weightKg !== null ? "Used for your protein and calories" : "Optional, for your food targets"}
+        </span>
+      </div>
+
       <button type="button" className="btn btn-primary" onClick={enter} disabled={!clean}>
         {switching ? `Switch to ${clean || "someone else"}` : "Start training"}
       </button>
 
       <p className="footer-note">
         A local profile, not an account. No password, no email, nothing to recover. Your sessions are
-        saved in this browser under this username.
+        saved in this browser under this username. The weight is only used to work out your protein
+        and calorie ranges, and you can change it in Profile.
       </p>
     </div>
   );

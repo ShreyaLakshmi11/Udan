@@ -23,6 +23,9 @@ export interface DietMeal {
   protein: number;
 }
 
+/** Where the day's numbers came from: her weight, or her level as a fallback. */
+export type DietBasis = "weight" | "level";
+
 export interface DietDay {
   /** "Pull day eating", "Rest day eating". */
   title: string;
@@ -31,6 +34,9 @@ export interface DietDay {
   meals: DietMeal[];
   calories: [number, number];
   protein: [number, number];
+  /** "weight" when the ranges were worked out from the weight she entered. */
+  basis: DietBasis;
+  weightKg: number | null;
   notes: string[];
   prefs: string[];
   /** True when Sarvam wrote it; false when it came from the local builder. */
@@ -54,6 +60,33 @@ const CALORIES: Record<TrainingType, [number, number]> = {
   full: [2200, 2500],
   rest: [1800, 2100],
 };
+
+/**
+ * Protein and calories from her own weight, which is the honest way to do it:
+ * protein scales with body weight, not with a label like "intermediate".
+ *
+ * Training days: 1.6 to 2.0 g of protein per kg, and roughly 31 to 35 kcal per
+ * kg for an adult training at this level. Rest days: 1.4 to 1.7 g and 28 to 31
+ * kcal. Rounded outward to a tidy range, because this is guidance, not a
+ * prescription.
+ */
+export function targetsForWeight(
+  weightKg: number,
+  type: TrainingType,
+): { protein: [number, number]; calories: [number, number] } {
+  const rest = type === "rest";
+  const proteinPerKg: [number, number] = rest ? [1.4, 1.7] : [1.6, 2.0];
+  const kcalPerKg: [number, number] = rest ? [28, 31] : [31, 35];
+  const round = (v: number, step: number) => Math.round(v / step) * step;
+  const loP = round(weightKg * proteinPerKg[0], 5);
+  const hiP = round(weightKg * proteinPerKg[1], 5);
+  const loC = round(weightKg * kcalPerKg[0], 50);
+  const hiC = round(weightKg * kcalPerKg[1], 50);
+  return {
+    protein: [Math.max(40, loP), Math.max(45, hiP)],
+    calories: [Math.max(1200, loC), Math.max(1300, hiC)],
+  };
+}
 
 /** Meals that carry a training day, in order. */
 function mealsFor(type: TrainingType, prefs: string[]): DietMeal[] {
@@ -115,10 +148,16 @@ function mealsFor(type: TrainingType, prefs: string[]): DietMeal[] {
 }
 
 /** The day the local builder would write. Also the fallback when Sarvam is down. */
-export function localDietDay(type: TrainingType, difficulty: Difficulty, prefs: string[]): DietDay {
+export function localDietDay(
+  type: TrainingType,
+  difficulty: Difficulty,
+  prefs: string[],
+  weightKg: number | null = null,
+): DietDay {
   const meals = mealsFor(type, prefs);
-  const protein = PROTEIN_TARGET[difficulty] ?? PROTEIN_TARGET.beginner;
-  const calories = CALORIES[type] ?? CALORIES.rest;
+  const fromWeight = weightKg !== null ? targetsForWeight(weightKg, type) : null;
+  const protein = fromWeight ? fromWeight.protein : PROTEIN_TARGET[difficulty] ?? PROTEIN_TARGET.beginner;
+  const calories = fromWeight ? fromWeight.calories : CALORIES[type] ?? CALORIES.rest;
   const title =
     type === "rest"
       ? "Rest day eating"
@@ -131,6 +170,19 @@ export function localDietDay(type: TrainingType, difficulty: Difficulty, prefs: 
 
   const notes: string[] = [];
   if (type !== "rest") notes.push("Eat the evening meal within an hour or two of training.");
+  // With her weight, the protein target is the thing the day has to reach, so
+  // say how to get there meal by meal instead of leaving a range at the top.
+  if (fromWeight) {
+    const perMeal = Math.round((fromWeight.protein[0] + fromWeight.protein[1]) / 8 / 5) * 5;
+    notes.push(`About ${perMeal} g of protein at each of the four meals gets you to the range.`);
+  }
+  // The meals here are a fixed plate, so the portions move with her weight
+  // instead of pretending the same plate fits everyone.
+  if (weightKg !== null && weightKg >= 75) {
+    notes.push("Bigger portions for your weight: an extra roti and a second serving of the protein at lunch and dinner.");
+  } else if (weightKg !== null && weightKg <= 50) {
+    notes.push("Smaller portions for your weight: one roti less at lunch and dinner, keep the protein.");
+  }
   if (prefs.length) notes.push(`Built around: ${prefs.join(", ")}.`);
 
   return {
@@ -140,6 +192,8 @@ export function localDietDay(type: TrainingType, difficulty: Difficulty, prefs: 
     meals,
     calories,
     protein,
+    basis: fromWeight ? "weight" : "level",
+    weightKg,
     notes,
     prefs,
     generated: false,
@@ -154,22 +208,41 @@ Rules:
 - Respect every preference given. No beef. Keep it simple and cheap.
 - If "vegetarian" is a preference: no meat, fish, poultry or eggs in ANY meal, including snacks and shakes.
 - Protein and calories are RANGES, never single precise numbers.
+- If daily targets are given, the meals must roughly add up to them. Protein follows the weight, not the level.
+- Say nothing about the person's weight beyond the food itself.
 - Never mention medical conditions, supplements as medicine, or weight loss drugs.
 - No more than 25 words in summary. Notes: at most 2 short lines.`;
+
+/**
+ * The model is asked for ranges near the target, and a prompt is not a promise.
+ * If its numbers land more than 40% away from the target worked out for her
+ * weight, the target wins: a day of food that does not match the protein it is
+ * supposed to carry is worse than a plain one.
+ */
+function closeTo(given: [number, number], target: [number, number]): [number, number] {
+  const near = (a: number, b: number) => Math.abs(a - b) / Math.max(1, b) <= 0.4;
+  return near(given[0], target[0]) && near(given[1], target[1]) ? given : target;
+}
 
 export async function buildDietDay(input: {
   type: TrainingType;
   difficulty: Difficulty;
   prefs: string[];
+  weightKg?: number | null;
 }): Promise<DietDay> {
-  const fallback = localDietDay(input.type, input.difficulty, input.prefs);
+  const weightKg = typeof input.weightKg === "number" ? input.weightKg : null;
+  const fallback = localDietDay(input.type, input.difficulty, input.prefs, weightKg);
   try {
     const raw = await chatJson<Partial<DietDay>>(
       [
         { role: "system", content: SYSTEM },
         {
           role: "user",
-          content: `Training today: ${input.type}. Level: ${input.difficulty}. Preferences: ${
+          content: `Training today: ${input.type}. Weight: ${
+            weightKg !== null ? `${weightKg} kg` : "not given"
+          }. Daily targets: protein ${fallback.protein[0]}-${fallback.protein[1]} g, calories ${
+            fallback.calories[0]
+          }-${fallback.calories[1]} kcal. Level: ${input.difficulty} (secondary: use it only to bias carbs around the session, never the protein). Preferences: ${
             input.prefs.length ? input.prefs.join("; ") : "none"
           }. Write the day.`,
         },
@@ -212,8 +285,10 @@ export async function buildDietDay(input: {
       trainingType: input.type,
       summary: String(raw.summary || fallback.summary).slice(0, 180),
       meals,
-      calories: range(raw.calories, fallback.calories),
-      protein: range(raw.protein, fallback.protein),
+      calories: closeTo(range(raw.calories, fallback.calories), fallback.calories),
+      protein: closeTo(range(raw.protein, fallback.protein), fallback.protein),
+      basis: fallback.basis,
+      weightKg,
       notes: Array.isArray(raw.notes)
         ? raw.notes.filter((n) => typeof n === "string").slice(0, 2).map((n) => String(n).slice(0, 140))
         : fallback.notes,
@@ -234,9 +309,15 @@ export async function buildDietDay(input: {
 const cache = new Map<string, { day: DietDay; at: number }>();
 const TTL_MS = 1000 * 60 * 60 * 6;
 
-export function cacheKey(type: TrainingType, difficulty: Difficulty, prefs: string[]): string {
+export function cacheKey(
+  type: TrainingType,
+  difficulty: Difficulty,
+  prefs: string[],
+  weightKg: number | null = null,
+): string {
   const day = new Date().toISOString().slice(0, 10);
-  return `${day}|${type}|${difficulty}|${prefs.join(",").toLowerCase()}`;
+  // Her weight is part of the key: changing it must not serve yesterday's numbers.
+  return `${day}|${type}|${difficulty}|${weightKg === null ? "nw" : Math.round(weightKg)}|${prefs.join(",").toLowerCase()}`;
 }
 
 export function cachedDietDay(key: string): DietDay | null {

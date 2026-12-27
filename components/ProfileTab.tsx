@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import LangPicker from "./LangPicker";
 import { DIFFICULTIES, difficultyOption, type Difficulty } from "@/lib/difficulty";
 import type { Lang } from "@/lib/lang";
@@ -28,6 +29,8 @@ export default function ProfileTab({
   onOpenHistory,
   onOpenOwner,
   onLogOut,
+  weightKg,
+  onSaveWeight,
   onVoice,
   onVoiceError,
 }: {
@@ -45,9 +48,21 @@ export default function ProfileTab({
   onOpenHistory: () => void;
   onOpenOwner: () => void;
   onLogOut: () => void;
+  weightKg: number | null;
+  onSaveWeight: (kg: number | null) => void;
   onVoice: (text: string) => Promise<string | null> | string | null;
   onVoiceError: (message: string) => void;
 }) {
+  const [editingWeight, setEditingWeight] = useState(false);
+  const [weightDraft, setWeightDraft] = useState(weightKg === null ? "" : String(weightKg));
+
+  function commitWeight() {
+    const n = Number(weightDraft.replace(",", "."));
+    const clean = Number.isFinite(n) && n >= 25 && n <= 250 ? Math.round(n * 10) / 10 : null;
+    onSaveWeight(clean);
+    setEditingWeight(false);
+  }
+
   return (
     <div>
       <h1 className="screen-title">Profile</h1>
@@ -70,6 +85,30 @@ export default function ProfileTab({
           <button type="button" className="link-btn" onClick={onOpenHistory}>
             Open
           </button>
+        </div>
+        <div className="row">
+          <span>Weight</span>
+          {editingWeight ? (
+            <span className="weight-edit">
+              <input
+                className="input weight-input"
+                value={weightDraft}
+                inputMode="decimal"
+                aria-label="Weight in kilograms"
+                onChange={(e) => setWeightDraft(e.target.value.replace(/[^0-9.,]/g, "").slice(0, 5))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commitWeight();
+                }}
+              />
+              <button type="button" className="link-btn" onClick={commitWeight}>
+                Save
+              </button>
+            </span>
+          ) : (
+            <button type="button" className="link-btn" onClick={() => setEditingWeight(true)}>
+              {weightKg !== null ? `${weightKg} kg` : "Add"}
+            </button>
+          )}
         </div>
         <div className="row" style={{ paddingBottom: 0, borderBottom: 0 }}>
           <span>Log out of this name</span>
