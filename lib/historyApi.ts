@@ -1,6 +1,8 @@
 "use client";
 
 import { deviceToken, displayName } from "./device";
+import { pointsForSession } from "./gamify";
+import { todayKey } from "./today";
 import type { SessionState } from "./types";
 
 /**
@@ -64,28 +66,33 @@ export function newSessionId(): string {
 
 /** What POST /api/session expects, built from the session the coach just ended. */
 export function sessionPayload(state: SessionState, id: string, lang: string) {
-  const started = Date.parse(state.startedAt);
+  void lang;
   const finished = Date.now();
-  const seconds = Number.isFinite(started) ? Math.max(0, Math.round((finished - started) / 1000)) : 0;
+  const finishedAt = new Date(finished).toISOString();
+  const level = state.difficulty ?? "beginner";
+  const setsDone = state.log.length;
   return {
     device: deviceToken(),
-    displayName: displayName(),
+    username: displayName(),
     session: {
       id,
-      startedAt: new Date(Number.isFinite(started) ? started : finished).toISOString(),
-      finishedAt: new Date(finished).toISOString(),
+      day: todayKey(new Date(finished)),
       focus: state.plan.title_en || state.plan.focus_en,
-      language: lang,
-      totalSets: state.log.length,
-      totalReps: state.log.reduce((n, l) => n + l.reps, 0),
-      durationSeconds: seconds,
-      sets: state.log.map((l) => ({
-        exerciseKey: state.plan.blocks[l.block]?.exerciseId || "unknown",
-        setIndex: l.set,
-        reps: l.reps,
-        completedAt: l.at,
-        formFlags: [] as string[],
-      })),
+      sets: setsDone,
+      reps: state.log.reduce((n, l) => n + l.reps, 0),
+      points: pointsForSession(setsDone, level),
+      level,
+      finishedAt,
+      setsDetail: state.log.map((l) => {
+        const block = state.plan.blocks[l.block];
+        return {
+          exercise: block?.exerciseId || "unknown",
+          dose: block?.reps ?? "",
+          unit: block?.unit === "sec" ? "sec" : "reps",
+          reps: l.reps,
+          doneAt: l.at,
+        };
+      }),
     },
   };
 }

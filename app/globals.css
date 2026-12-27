@@ -2386,3 +2386,58 @@ path.body-part.on {
   color: var(--ink);
   font-family: inherit;
 }
+
+/* ---------- the score row: one baseline, one internal spacing ---------- */
+
+.score-card {
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 16px 16px 14px;
+  margin-bottom: 14px;
+}
+.score-card-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.score-cell {
+  min-width: 0;
+}
+.score-num {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--display);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.score-num em {
+  font-style: normal;
+  font-weight: 600;
+}
+.score-cap {
+  margin-top: 6px;
+  /* One line, always: the three labels are single words, and the height is
+     reserved so a longer word can never change the row's rhythm. */
+  min-height: 1.3em;
+  font-size: 12.5px;
+  line-height: 1.3;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.score-next {
+  margin-top: 10px;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.score-share {
+  margin-top: 12px;
+}

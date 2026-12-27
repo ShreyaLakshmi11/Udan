@@ -83,7 +83,7 @@ export default function HistoryScreen({ onBack }: { onBack: () => void }) {
             focus: s.focus,
             sets: s.totalSets,
             reps: s.totalReps,
-            minutes: Math.max(1, Math.round(s.durationSeconds / 60)),
+            minutes: s.durationSeconds > 0 ? Math.max(1, Math.round(s.durationSeconds / 60)) : null,
             exercises: s.exercises.map((e) => ({
               key: e.exerciseKey,
               name: exerciseName(e.exerciseKey),
@@ -136,32 +136,23 @@ export default function HistoryScreen({ onBack }: { onBack: () => void }) {
   return (
     <div>
       <h1 className="screen-title">Your history</h1>
-      <p className="screen-sub">
-        {remote
-          ? "Every finished session is saved on the server, tied to this device. No login, nothing to remember."
-          : "Every finished session is saved on this device. Add a database on Vercel and the same list follows you across browsers."}
-      </p>
-
       {rows.length > 0 && (
         <div className="score-card">
           <div className="score-card-row">
-            <div>
+            <div className="score-cell">
               <div className="score-num">{stats.points}</div>
-              <div className="score-cap">POINTS</div>
+              <div className="score-cap">Points</div>
             </div>
-            <div>
+            <div className="score-cell">
               <div className="score-num">
                 <StreakFlame streak={stats.streak} />
                 {stats.streak}
               </div>
-              <div className="score-cap">DAY STREAK</div>
+              <div className="score-cap">Streak</div>
             </div>
-            <div>
-              <div className="score-num">
-                {stats.level}
-                <em> · {stats.levelName}</em>
-              </div>
-              <div className="score-cap">LEVEL</div>
+            <div className="score-cell">
+              <div className="score-num">{stats.level}</div>
+              <div className="score-cap">Level</div>
             </div>
           </div>
           <div className="reward-bar" style={{ marginTop: 12 }}>
@@ -172,7 +163,8 @@ export default function HistoryScreen({ onBack }: { onBack: () => void }) {
             />
           </div>
           <div className="score-next">
-            {stats.nextName ? `${stats.toNext} points to ${stats.nextName}` : "Top level reached"}
+            {stats.levelName ? `${stats.levelName} · ` : ""}
+            {stats.nextName ? `${stats.toNext} points to ${stats.nextName}` : "top level reached"}
           </div>
           <div className="score-share">
             <ShareButton stats={stats} />
