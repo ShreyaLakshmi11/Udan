@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { DIFFICULTIES, difficultyOption, type Difficulty } from "@/lib/difficulty";
+import { DEFAULT_DIFFICULTY, DIFFICULTIES, difficultyOption, type Difficulty } from "@/lib/difficulty";
+import { storedProfileFor } from "@/lib/storage";
 
 /**
  * The way in.
@@ -31,6 +32,9 @@ export default function LoginScreen({
   const [value, setValue] = useState(initial);
   const [weight, setWeight] = useState(initialWeight === null ? "" : String(initialWeight));
   const [level, setLevel] = useState<Difficulty>(initialLevel);
+  /** Once she types a weight or taps a level, the boxes stop following the name. */
+  const [weightTouched, setWeightTouched] = useState(false);
+  const [levelTouched, setLevelTouched] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -46,6 +50,24 @@ export default function LoginScreen({
     weight.trim() && Number.isFinite(weightNumber) && weightNumber >= 25 && weightNumber <= 250
       ? Math.round(weightNumber * 10) / 10
       : null;
+
+  /**
+   * A different username is a different person.
+   *
+   * The weight and the level boxes follow the name as it is typed: a name this
+   * phone already knows brings its own numbers back, a new name starts empty
+   * instead of inheriting the last person's weight and level. Anything she has
+   * typed herself wins over both.
+   */
+  useEffect(() => {
+    if (!clean) return;
+    const same = clean === initial.trim();
+    const saved = same
+      ? { weightKg: initialWeight, difficulty: initialLevel }
+      : storedProfileFor(clean);
+    if (!weightTouched) setWeight(saved.weightKg === null ? "" : String(saved.weightKg));
+    if (!levelTouched) setLevel(saved.difficulty ?? DEFAULT_DIFFICULTY);
+  }, [clean, initial, initialWeight, initialLevel, weightTouched, levelTouched]);
 
   const enter = () => {
     if (!clean) return;
@@ -92,7 +114,10 @@ export default function LoginScreen({
           enterKeyHint="go"
           placeholder="weight in kg"
           aria-label="Weight in kilograms, optional"
-          onChange={(e) => setWeight(e.target.value.replace(/[^0-9.,]/g, "").slice(0, 5))}
+          onChange={(e) => {
+            setWeightTouched(true);
+            setWeight(e.target.value.replace(/[^0-9.,]/g, "").slice(0, 5));
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") enter();
           }}
@@ -112,7 +137,10 @@ export default function LoginScreen({
               role="radio"
               aria-checked={level === d.id}
               className={level === d.id ? "on" : ""}
-              onClick={() => setLevel(d.id)}
+              onClick={() => {
+                setLevelTouched(true);
+                setLevel(d.id);
+              }}
             >
               {d.label}
             </button>

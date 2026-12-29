@@ -9,6 +9,7 @@ import type { Difficulty } from "@/lib/difficulty";
 import type { Muscle } from "@/lib/muscles";
 import type { WeekDay } from "@/lib/week";
 import { planGreeting } from "@/lib/tabVoice";
+import type { Rebalance } from "@/lib/missed";
 
 /**
  * The week, day by day. Today is marked, rest days are quiet, and each day shows
@@ -17,6 +18,7 @@ import { planGreeting } from "@/lib/tabVoice";
 export default function PlanTab({
   difficulty,
   focus,
+  rebalance,
   onStartDay,
   name,
   onVoice,
@@ -24,6 +26,8 @@ export default function PlanTab({
 }: {
   difficulty: Difficulty;
   focus: Muscle[];
+  /** Today, rebuilt around a missed day. Null before the week has any history. */
+  rebalance: Rebalance;
   onStartDay: (day: WeekDay) => void;
   name: string;
   onVoice: (text: string) => Promise<string | null> | string | null;
@@ -40,12 +44,22 @@ export default function PlanTab({
         {difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} · sets and rest follow your level.
       </p>
 
+      {rebalance.note && (
+        <div className="banner" role="status">
+          <strong>Rebalanced.</strong> {rebalance.note}
+        </div>
+      )}
+
       <div className="section-head">
         <span className="section-title">Seven days</span>
       </div>
 
       <div className="week">
-        {week.map((day) => (
+        {week.map((planned) => {
+          // Today is drawn from the rebalanced day, so the extra block is on
+          // the row she taps, not only in the note above it.
+          const day = planned.index === today ? { ...rebalance.day, label: planned.label } : planned;
+          return (
           <div key={day.index} className={`day${day.rest ? " rest" : ""}${day.label === "Today" ? " today" : ""}`}>
             <div>
               <div className="day-name">{day.label}</div>
@@ -54,7 +68,9 @@ export default function PlanTab({
             <div className="day-main">
               <div className="day-title">{day.focus}</div>
               <div className="day-focus">
-                {day.rest ? "Rest day. Walk, stretch, eat." : `${day.blocks.length} exercises`}
+                {day.rest
+                  ? "Rest day. Walk, stretch, eat."
+                  : `${day.blocks.length} exercises${day.index === today && rebalance.covered ? `, including ${rebalance.covered.focus} you missed` : ""}`}
               </div>
               {!day.rest && (
                 <div className="day-names">
@@ -93,7 +109,8 @@ export default function PlanTab({
               )}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <VoiceRow

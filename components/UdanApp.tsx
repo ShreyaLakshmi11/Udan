@@ -18,9 +18,10 @@ import OwnerView from "./OwnerView";
 import DietTab from "./DietTab";
 import ReminderPopup from "./ReminderPopup";
 import { buildWeek } from "@/lib/week";
+import { missedSessions, rebalanceDay } from "@/lib/missed";
 import TabBar, { type Tab } from "./TabBar";
 import { getExercise, nameEn, nameIn } from "@/lib/exercises";
-import { DEFAULT_LANG, isLang, langFromCode, type Lang } from "@/lib/lang";
+import { DEFAULT_LANG, langFromCode, type Lang } from "@/lib/lang";
 import { lockLanguage } from "@/lib/langLock";
 import { DAYPART, MOTIVATION, dayPartAt, line, motivationLine, type Line } from "@/lib/lines";
 import { answerDiet, answerPlan, answerProfile, answerProgress, trainingTypeForFocus } from "@/lib/tabVoice";
@@ -30,12 +31,17 @@ import { AlwaysListener, type Clip, type MeterInfo } from "@/lib/listener";
 import { newSessionId, loadRemoteHistory, saveSessionRemote } from "@/lib/historyApi";
 import {
   adoptLegacyHistory,
+  adoptLegacyProfile,
   loadDietPrefs,
   loadDietStyle,
+  loadDifficulty,
   loadHistory,
+  loadLang,
   loadWeight,
   saveDietPrefs,
   saveDietStyle,
+  saveDifficulty,
+  saveLang,
   saveSession,
   saveWeight,
 } from "@/lib/storage";
@@ -64,7 +70,7 @@ import {
 } from "@/lib/today";
 import { displayName, saveDisplayName } from "@/lib/device";
 import { clearOwnerPasscode } from "@/lib/owner";
-import { DEFAULT_DIFFICULTY, isDifficulty, type Difficulty } from "@/lib/difficulty";
+import { DEFAULT_DIFFICULTY, type Difficulty } from "@/lib/difficulty";
 import { localDay, pointsForSession, statsFrom, type GameInput } from "@/lib/gamify";
 import { toWav16kMono } from "@/lib/wav";
 import type { CoachResponse, HistoryEntry, SessionPlan, SessionState } from "@/lib/types";
@@ -89,8 +95,7 @@ const ORDER: Record<Screen, number> = {
   owner: 10,
 };
 
-const LANG_KEY = "udan.lang.v1";
-const DIFF_KEY = "udan.difficulty.v1";
+/* Appearance stays with the device, not the name: it is the phone's setting. */
 const THEME_KEY = "udan.theme.v1";
 
 
@@ -221,6 +226,12 @@ export default function UdanApp() {
     } catch {
       /* no url */
     }
+    // The name first: everything personal below is keyed by it. Settings this
+    // browser saved before they were per-name are handed to the name using it
+    // now, once, and the device-wide copies are removed.
+    const saved = displayName();
+    if (saved) adoptLegacyProfile();
+
     setHistory(loadHistory());
     const prefsNow = loadDietPrefs();
     setDietPrefs(prefsNow);
@@ -232,21 +243,16 @@ export default function UdanApp() {
       (prefsNow.some((p) => /veg/i.test(p) && !/non/i.test(p)) ? "vegetarian" : "non-vegetarian");
     setDietStyleState(styleNow);
     if (!storedStyle) saveDietStyle(styleNow);
+    setDifficultyState(loadDifficulty() ?? DEFAULT_DIFFICULTY);
+    // A name that has never picked a voice gets the app's own language, not the
+    // one the person before them chose.
+    const savedLang = loadLang() ?? DEFAULT_LANG;
+    setLangState(savedLang);
+    langRef.current = savedLang;
     setReminderOnState(loadReminderOn());
     setSnoozeAt(loadSnooze());
     setNotifyAllowed(notifyState());
-    const saved = displayName();
     if (saved) setProfileName(saved);
-
-    try {
-      const stored = window.localStorage.getItem(LANG_KEY);
-      if (isLang(stored)) {
-        setLangState(stored);
-        langRef.current = stored;
-      }
-    } catch {
-      /* storage blocked */
-    }
 
     // Appearance: the system decides unless she has chosen.
     try {
@@ -262,13 +268,6 @@ export default function UdanApp() {
       setSystemDark(mq.matches);
       const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
       mq.addEventListener?.("change", onChange);
-    }
-
-    try {
-      const storedDiff = window.localStorage.getItem(DIFF_KEY);
-      if (isDifficulty(storedDiff)) setDifficultyState(storedDiff);
-    } catch {
-      /* storage blocked */
     }
 
     try {
@@ -490,11 +489,7 @@ export default function UdanApp() {
 
   function setDifficulty(next: Difficulty) {
     setDifficultyState(next);
-    try {
-      window.localStorage.setItem(DIFF_KEY, next);
-    } catch {
-      /* storage blocked */
-    }
+    saveDifficulty(next);
     // A plan built at the old level must not survive the change: its sets, reps
     // and rest were all chosen for the level it was built at.
     setPlan(null);
@@ -511,11 +506,7 @@ export default function UdanApp() {
   function setLang(next: Lang) {
     langRef.current = next;
     setLangState(next);
-    try {
-      window.localStorage.setItem(LANG_KEY, next);
-    } catch {
-      /* storage blocked */
-    }
+    saveLang(next);
   }
 
   /** setMic + micRef together: the ref must be right for the very next line of code. */
@@ -586,13 +577,13 @@ export default function UdanApp() {
     const clean = next.trim().slice(0, 24);
     saveDisplayName(clean);
     adoptLegacyHistory();
-    // The weight is written after the name, because it is stored under it.
+    adoptLegacyProfile();
+    // The weight is written after the name, because it is stored under it, and
+    // only when she gave one: a blank box on a name that already has a weight
+    // must not wipe it.
     if (kg !== null) saveWeight(kg);
-    setWeightKg(kg);
     setProfileName(clean);
-    setHistory(loadHistory());
-    setDietPrefs(loadDietPrefs());
-    setToday(loadToday());
+    setWeightKg(loadWeight());
     // The level she picked on the way in is the level the first plan is built
     // at, and the one Profile shows from here on.
     setDifficulty(level);
@@ -645,11 +636,30 @@ export default function UdanApp() {
 
   /* ---------- today ---------- */
 
-  // The day's record belongs to the username, so it is read again when the name
-  // changes. A different date comes back empty, which is the midnight reset.
+  /**
+   * Everything personal is read again when the name changes.
+   *
+   * This is the line between two people on one phone: a new name finds its own
+   * day, weight, measurements, level, food choice, voice and reminder, and a
+   * name that has never been used finds nothing at all.
+   */
   useEffect(() => {
     setToday(loadToday());
     setWeightKg(loadWeight());
+    const prefsNow = loadDietPrefs();
+    setDietPrefs(prefsNow);
+    const storedStyle = loadDietStyle();
+    setDietStyleState(
+      storedStyle ??
+        (prefsNow.some((p) => /veg/i.test(p) && !/non/i.test(p)) ? "vegetarian" : "non-vegetarian"),
+    );
+    setDifficultyState(loadDifficulty() ?? DEFAULT_DIFFICULTY);
+    const storedLang = loadLang() ?? DEFAULT_LANG;
+    langRef.current = storedLang;
+    setLangState(storedLang);
+    setReminderOnState(loadReminderOn());
+    setSnoozeAt(loadSnooze());
+    setHistory(loadHistory());
   }, [profileName]);
 
   useEffect(() => {
@@ -1331,7 +1341,11 @@ export default function UdanApp() {
   /** What today looks like: the plan row, what is left, and whether to nudge. */
   const todayInfo = useMemo(() => {
     void clockTick; // the evening nudge is time of day, so the minute matters
-    const day = todayPlan(difficulty, focus);
+    // A day that went by without a session is paid back on the next training
+    // day, one exercise at a time, instead of being quietly dropped.
+    const missed = missedSessions(history, difficulty, focus);
+    const rebalance = rebalanceDay(todayPlan(difficulty, focus), missed, difficulty, focus);
+    const day = rebalance.day;
     const total = totalSets(day);
     const rest = Boolean(day?.rest);
     const setsDone = today.done
@@ -1349,8 +1363,9 @@ export default function UdanApp() {
       // The pop-up is the same evening moment as the nudge, but it is hers to
       // switch off, and "later" holds it back for half an hour.
       reminder: reminderOn && !reminderHidden && nudge && Date.now() >= snoozeAt,
+      rebalance,
     };
-  }, [today, difficulty, focus, clockTick, reminderOn, reminderHidden, snoozeAt]);
+  }, [today, difficulty, focus, clockTick, reminderOn, reminderHidden, snoozeAt, history]);
 
   /** The reminder card is open over whatever tab she is on. */
   const reminderOpen = todayInfo.reminder && screen !== "name" && screen !== "session";
@@ -1458,6 +1473,7 @@ export default function UdanApp() {
           <PlanTab
             difficulty={difficulty}
             focus={focus}
+            rebalance={todayInfo.rebalance}
             onStartDay={startDay}
             name={profileName}
             onVoice={planVoice}

@@ -8,11 +8,19 @@
  * first screen.
  *
  * Nothing here is stored on a server: the switch, the snooze and the hour all
- * live in this browser with the rest of the profile.
+ * live in this browser, under the name signed in, with the rest of the profile.
  */
+
+import { userSlug } from "./storage";
 
 const ON_KEY = "udan.reminder.v1";
 const SNOOZE_KEY = "udan.reminder.snooze.v1";
+
+/** The reminder is a personal setting: one name's switch is not another's. */
+function key(base: string): string {
+  const slug = userSlug();
+  return slug ? `${base}.${slug}` : base;
+}
 
 /** 6 pm local, the same hour the evening nudge on the first tab uses. */
 export const REMINDER_HOUR = 18;
@@ -20,7 +28,7 @@ export const REMINDER_HOUR = 18;
 export function loadReminderOn(): boolean {
   if (typeof window === "undefined") return true;
   try {
-    return window.localStorage.getItem(ON_KEY) !== "off";
+    return window.localStorage.getItem(key(ON_KEY)) !== "off";
   } catch {
     return true;
   }
@@ -28,7 +36,7 @@ export function loadReminderOn(): boolean {
 
 export function saveReminderOn(on: boolean): void {
   try {
-    window.localStorage.setItem(ON_KEY, on ? "on" : "off");
+    window.localStorage.setItem(key(ON_KEY), on ? "on" : "off");
   } catch {
     /* storage blocked: the switch still holds for this visit */
   }
@@ -38,7 +46,7 @@ export function saveReminderOn(on: boolean): void {
 export function loadSnooze(): number {
   if (typeof window === "undefined") return 0;
   try {
-    const n = Number(window.localStorage.getItem(SNOOZE_KEY));
+    const n = Number(window.localStorage.getItem(key(SNOOZE_KEY)));
     return Number.isFinite(n) && n > 0 ? n : 0;
   } catch {
     return 0;
@@ -48,7 +56,7 @@ export function loadSnooze(): number {
 export function snoozeFor(minutes: number): number {
   const at = Date.now() + minutes * 60_000;
   try {
-    window.localStorage.setItem(SNOOZE_KEY, String(at));
+    window.localStorage.setItem(key(SNOOZE_KEY), String(at));
   } catch {
     /* storage blocked */
   }
@@ -57,7 +65,7 @@ export function snoozeFor(minutes: number): number {
 
 export function clearSnooze(): void {
   try {
-    window.localStorage.removeItem(SNOOZE_KEY);
+    window.localStorage.removeItem(key(SNOOZE_KEY));
   } catch {
     /* storage blocked */
   }
