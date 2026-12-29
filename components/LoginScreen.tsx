@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { DIFFICULTIES, difficultyOption, type Difficulty } from "@/lib/difficulty";
 
 /**
  * The way in.
@@ -9,19 +10,27 @@ import { useEffect, useRef, useState } from "react";
  * The username is a local profile name that also keys this browser's session
  * history, so two people sharing a phone each see their own sets. The screen
  * says all of that out loud rather than implying security it does not have.
+ *
+ * The level is picked here, on the way in, because the very first session
+ * should already be built for the person doing it. Profile carries the same
+ * three chips, so moving up a level later is one tap.
  */
 export default function LoginScreen({
   initial,
   initialWeight,
+  initialLevel,
   onEnter,
 }: {
   initial: string;
   /** Her weight from a previous profile step, if she gave one. */
   initialWeight: number | null;
-  onEnter: (username: string, weightKg: number | null) => void;
+  /** The level already saved on this phone, so switching back keeps it. */
+  initialLevel: Difficulty;
+  onEnter: (username: string, weightKg: number | null, level: Difficulty) => void;
 }) {
   const [value, setValue] = useState(initial);
   const [weight, setWeight] = useState(initialWeight === null ? "" : String(initialWeight));
+  const [level, setLevel] = useState<Difficulty>(initialLevel);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -41,7 +50,7 @@ export default function LoginScreen({
   const enter = () => {
     if (!clean) return;
     inputRef.current?.blur();
-    onEnter(clean, weightKg);
+    onEnter(clean, weightKg, level);
   };
 
   return (
@@ -93,15 +102,28 @@ export default function LoginScreen({
         </span>
       </div>
 
+      <div className="name-field level-field">
+        <span className="field-label">Training level</span>
+        <div className="seg" role="radiogroup" aria-label="Training level">
+          {DIFFICULTIES.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              role="radio"
+              aria-checked={level === d.id}
+              className={level === d.id ? "on" : ""}
+              onClick={() => setLevel(d.id)}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+        <span className="name-preview">{difficultyOption(level).note}</span>
+      </div>
+
       <button type="button" className="btn btn-primary" onClick={enter} disabled={!clean}>
         {switching ? `Switch to ${clean || "someone else"}` : "Start training"}
       </button>
-
-      <p className="footer-note">
-        A local profile, not an account. No password, no email, nothing to recover. Your sessions are
-        saved in this browser under this username. The weight is only used to work out your protein
-        and calorie ranges, and you can change it in Profile.
-      </p>
     </div>
   );
 }

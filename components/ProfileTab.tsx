@@ -11,7 +11,8 @@ import { profileGreeting } from "@/lib/tabVoice";
 export type ThemeChoice = "system" | "light" | "dark";
 
 /**
- * Her setup, in one place: name, training level, appearance, voice language.
+ * Her setup, in one place: name, training level, appearance, voice language,
+ * and the evening reminder.
  * Everything here is stored on the device, so there is nothing to log in to.
  */
 export default function ProfileTab({
@@ -31,6 +32,8 @@ export default function ProfileTab({
   onLogOut,
   weightKg,
   onSaveWeight,
+  reminderOn,
+  setReminderOn,
   onVoice,
   onVoiceError,
 }: {
@@ -50,6 +53,9 @@ export default function ProfileTab({
   onLogOut: () => void;
   weightKg: number | null;
   onSaveWeight: (kg: number | null) => void;
+  /** The evening reminder, on by default at 6 pm. */
+  reminderOn: boolean;
+  setReminderOn: (on: boolean) => void;
   onVoice: (text: string) => Promise<string | null> | string | null;
   onVoiceError: (message: string) => void;
 }) {
@@ -110,6 +116,12 @@ export default function ProfileTab({
             </button>
           )}
         </div>
+        <div className="row">
+          <span>Daily reminder</span>
+          <button type="button" className="link-btn" onClick={() => setReminderOn(!reminderOn)}>
+            {reminderOn ? "On, 6 pm" : "Off"}
+          </button>
+        </div>
         <div className="row" style={{ paddingBottom: 0, borderBottom: 0 }}>
           <span>Log out of this name</span>
           <button type="button" className="link-btn" onClick={onLogOut}>
@@ -136,7 +148,8 @@ export default function ProfileTab({
         ))}
       </div>
       <p className="hint" style={{ marginTop: 8 }}>
-        {difficultyOption(difficulty).note}
+        {difficultyOption(difficulty).note} Finished Beginner? Pick the next level here and every
+        plan after this is built for it.
       </p>
 
       <div className="section-head">

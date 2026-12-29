@@ -16,6 +16,7 @@ import ProgressTab from "./ProgressTab";
 import ProfileTab, { type ThemeChoice } from "./ProfileTab";
 import OwnerView from "./OwnerView";
 import DietTab from "./DietTab";
+import ReminderPopup from "./ReminderPopup";
 import { buildWeek } from "@/lib/week";
 import TabBar, { type Tab } from "./TabBar";
 import { getExercise, nameEn, nameIn } from "@/lib/exercises";
@@ -27,7 +28,28 @@ import { ack, prefetch, speak, stopSpeaking, unlockAudio } from "@/lib/player";
 import { extensionForMime } from "@/lib/recorder";
 import { AlwaysListener, type Clip, type MeterInfo } from "@/lib/listener";
 import { newSessionId, loadRemoteHistory, saveSessionRemote } from "@/lib/historyApi";
-import { adoptLegacyHistory, loadDietPrefs, loadHistory, loadWeight, saveDietPrefs, saveSession, saveWeight } from "@/lib/storage";
+import {
+  adoptLegacyHistory,
+  loadDietPrefs,
+  loadDietStyle,
+  loadHistory,
+  loadWeight,
+  saveDietPrefs,
+  saveDietStyle,
+  saveSession,
+  saveWeight,
+} from "@/lib/storage";
+import type { DietStyle } from "@/lib/diet";
+import {
+  askNotify,
+  loadReminderOn,
+  loadSnooze,
+  notifyState,
+  saveReminderOn,
+  showNotification,
+  snoozeFor,
+  type NotifyState,
+} from "@/lib/remind";
 import {
   dismissNudge,
   emptyToday,
@@ -133,10 +155,23 @@ export default function UdanApp() {
   const [remoteGames, setRemoteGames] = useState<GameInput[] | null>(null);
   const [earned, setEarned] = useState(0);
   const [dietPrefs, setDietPrefs] = useState<string[]>([]);
+  /** Vegetarian or not: the choice the Diet tab builds its day around. */
+  const [dietStyle, setDietStyleState] = useState<DietStyle>("non-vegetarian");
+  /** The evening reminder, and whether this run of the app has put it away. */
+  const [reminderOn, setReminderOnState] = useState(true);
+  const [reminderHidden, setReminderHidden] = useState(false);
+  const [snoozeAt, setSnoozeAt] = useState(0);
+  const [notifyAllowed, setNotifyAllowed] = useState<NotifyState>("unsupported");
   /** The microphone only opens on her one tap, so this gates the session body. */
   const [started, setStarted] = useState(false);
 
   const screen = view.screen;
+  /**
+   * The screens this run of the app has shown, oldest first. It is what the
+   * phone's back button walks: the browser entry the user came from and the
+   * screen we drew for it stay in step, one push per move.
+   */
+  const navStackRef = useRef<Screen[]>(["workouts"]);
   const viewRef = useRef(view);
   viewRef.current = view;
   const navTimer = useRef<number | null>(null);
@@ -187,7 +222,19 @@ export default function UdanApp() {
       /* no url */
     }
     setHistory(loadHistory());
-    setDietPrefs(loadDietPrefs());
+    const prefsNow = loadDietPrefs();
+    setDietPrefs(prefsNow);
+    // The diet choice is new: an older saved "vegetarian" preference is
+    // promoted to it once, so nobody's day changes under them.
+    const storedStyle = loadDietStyle();
+    const styleNow: DietStyle =
+      storedStyle ??
+      (prefsNow.some((p) => /veg/i.test(p) && !/non/i.test(p)) ? "vegetarian" : "non-vegetarian");
+    setDietStyleState(styleNow);
+    if (!storedStyle) saveDietStyle(styleNow);
+    setReminderOnState(loadReminderOn());
+    setSnoozeAt(loadSnooze());
+    setNotifyAllowed(notifyState());
     const saved = displayName();
     if (saved) setProfileName(saved);
 
@@ -235,7 +282,10 @@ export default function UdanApp() {
     }
 
     // No name yet: that is the first screen, not a modal on top of the app.
-    if (!saved) setView({ screen: "name", dir: "fwd", phase: "in" });
+    if (!saved) {
+      navStackRef.current = ["name"];
+      setView({ screen: "name", dir: "fwd", phase: "in" });
+    }
 
     // Points come from the same history the history screen shows: the server
     // when it is there, this browser when it is not.
@@ -308,6 +358,14 @@ export default function UdanApp() {
       return;
     }
     const dir: "fwd" | "back" = ORDER[next] >= ORDER[cur] ? "fwd" : "back";
+    // One browser entry per move, so the phone's back button has something of
+    // ours to walk. Without it, back closes the app on the first press.
+    navStackRef.current.push(next);
+    try {
+      window.history.pushState({ udan: true, screen: next }, "");
+    } catch {
+      /* history blocked: the in-app stack still works */
+    }
     afterNav.current = after ?? null;
     if (navTimer.current) window.clearTimeout(navTimer.current);
     setView((v) => ({ ...v, phase: "out", dir }));
@@ -319,6 +377,50 @@ export default function UdanApp() {
       if (run) run();
     }, EXIT_MS);
   }, []);
+
+  /**
+   * The phone's back button goes to the page before this one, inside the app.
+   *
+   * Every move already pushed one browser entry, so back is aimed at the screen
+   * she came from; this just draws it. When the stack has nothing behind it the
+   * app is at its own front door, and the press is left to the browser: leaving
+   * is only right when there is nowhere left to go.
+   *
+   * A session is the exception. Mid-set the mic is open and the timers are
+   * running, so a stray press is put back where it was instead of pulling the
+   * floor out from under the set. The Stop button is the way out of a session.
+   */
+  useEffect(() => {
+    const onPop = () => {
+      const cur = viewRef.current.screen;
+      if (cur === "session") {
+        // Put the entry back: nothing about a running session should move.
+        try {
+          window.history.pushState({ udan: true, screen: cur }, "");
+        } catch {
+          /* history blocked */
+        }
+        return;
+      }
+      const stack = navStackRef.current;
+      if (stack.length <= 1) return; // the app's own front door: let the browser go
+      stack.pop();
+      const prev = stack[stack.length - 1];
+      // A session that has already finished must not be walked back into.
+      const target: Screen = !prev || prev === "session" ? "workouts" : prev;
+      if (navTimer.current) window.clearTimeout(navTimer.current);
+      afterNav.current = null;
+      setView({ screen: target, dir: "back", phase: "in" });
+      window.scrollTo({ top: 0, behavior: "auto" });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  // A new day is a fresh reminder, even if yesterday ended with "not today".
+  useEffect(() => {
+    setReminderHidden(false);
+  }, [today.date]);
 
   // Coming back from history (where the name can also be edited), pick up any change.
   useEffect(() => {
@@ -480,7 +582,7 @@ export default function UdanApp() {
   }
 
   /** The username is the way in and the key to this browser's history. */
-  function saveName(next: string, kg: number | null = null) {
+  function saveName(next: string, kg: number | null = null, level: Difficulty = DEFAULT_DIFFICULTY) {
     const clean = next.trim().slice(0, 24);
     saveDisplayName(clean);
     adoptLegacyHistory();
@@ -491,7 +593,12 @@ export default function UdanApp() {
     setHistory(loadHistory());
     setDietPrefs(loadDietPrefs());
     setToday(loadToday());
+    // The level she picked on the way in is the level the first plan is built
+    // at, and the one Profile shows from here on.
+    setDifficulty(level);
     go("workouts");
+    // Signing in is the front door: nothing inside the app is behind it.
+    navStackRef.current = ["workouts"];
   }
 
   /**
@@ -533,6 +640,7 @@ export default function UdanApp() {
     setTimerTotal(0);
     setTimerLeft(0);
     go("name");
+    navStackRef.current = ["name"];
   }
 
   /* ---------- today ---------- */
@@ -1018,6 +1126,12 @@ export default function UdanApp() {
   const dietType = trainingTypeForFocus(todayDay?.focus ?? "Rest");
   const dietLabel = todayDay?.focus ?? "Rest day";
 
+  /** Vegetarian or not: the Diet tab rebuilds its day from this. */
+  function setDietStyle(next: DietStyle) {
+    setDietStyleState(next);
+    saveDietStyle(next);
+  }
+
   function addDietPref(pref: string) {
     setDietPrefs((prev) => {
       if (prev.includes(pref)) return prev;
@@ -1028,7 +1142,22 @@ export default function UdanApp() {
   }
 
   const dietVoice = (text: string): string =>
-    answerDiet(text, { day: null, typeLabel: dietLabel, addPref: addDietPref });
+    answerDiet(text, { day: null, typeLabel: dietLabel, addPref: addDietPref, setStyle: setDietStyle });
+
+  /* ---------- the reminder ---------- */
+
+  /**
+   * The switch in Profile. Turning it on is also the one moment the phone can
+   * be asked for notification permission: browsers refuse the prompt unless it
+   * comes from a tap.
+   */
+  function setReminderOn(next: boolean) {
+    setReminderOnState(next);
+    saveReminderOn(next);
+    if (!next) return;
+    setReminderHidden(false);
+    void askNotify().then((ok) => setNotifyAllowed(ok ? "granted" : notifyState()));
+  }
 
   /* ---------- the microphone on the other tabs ---------- */
 
@@ -1208,6 +1337,7 @@ export default function UdanApp() {
     const setsDone = today.done
       ? Math.max(today.setsDone, total)
       : Math.min(today.setsDone, total);
+    const nudge = nudgeDue(today, rest, new Date()) && total > 0;
     return {
       rest,
       done: today.done,
@@ -1215,9 +1345,30 @@ export default function UdanApp() {
       total,
       setsDone,
       left: Math.max(0, total - setsDone),
-      nudge: nudgeDue(today, rest, new Date()) && total > 0,
+      nudge,
+      // The pop-up is the same evening moment as the nudge, but it is hers to
+      // switch off, and "later" holds it back for half an hour.
+      reminder: reminderOn && !reminderHidden && nudge && Date.now() >= snoozeAt,
     };
-  }, [today, difficulty, focus, clockTick]);
+  }, [today, difficulty, focus, clockTick, reminderOn, reminderHidden, snoozeAt]);
+
+  /** The reminder card is open over whatever tab she is on. */
+  const reminderOpen = todayInfo.reminder && screen !== "name" && screen !== "session";
+  const notifiedRef = useRef("");
+
+  /**
+   * A pop-up can only reach her while the app is on screen. When the phone has
+   * allowed notifications and the app is in the background, the system
+   * notification is the half that brings her back to it.
+   */
+  useEffect(() => {
+    if (!reminderOpen) return;
+    if (document.visibilityState === "visible") return;
+    const day = new Date().toDateString();
+    if (notifiedRef.current === day) return;
+    notifiedRef.current = day;
+    showNotification("Udan", `${todayInfo.left} sets of ${todayInfo.title} are still on today.`);
+  }, [reminderOpen, todayInfo.left, todayInfo.title]);
 
   /* ---------- render ---------- */
 
@@ -1273,7 +1424,14 @@ export default function UdanApp() {
       </header>
 
       <div className={`screen ${view.phase}`} data-dir={view.dir} key={screen}>
-        {screen === "name" && <LoginScreen initial={profileName} initialWeight={weightKg} onEnter={saveName} />}
+        {screen === "name" && (
+          <LoginScreen
+            initial={profileName}
+            initialWeight={weightKg}
+            initialLevel={difficulty}
+            onEnter={saveName}
+          />
+        )}
 
         {screen === "workouts" && (
           <WorkoutsTab
@@ -1291,7 +1449,7 @@ export default function UdanApp() {
             error={error}
             onError={setError}
             keyConfigured={keyConfigured}
-            today={todayInfo}
+            today={reminderOpen ? { ...todayInfo, nudge: false } : todayInfo}
             onDismissNudge={() => setToday((t) => dismissNudge(t))}
           />
         )}
@@ -1313,8 +1471,10 @@ export default function UdanApp() {
             type={dietType}
             typeLabel={dietLabel}
             difficulty={difficulty}
+            style={dietStyle}
             prefs={dietPrefs}
             weightKg={weightKg}
+            onSetStyle={setDietStyle}
             onAddPref={addDietPref}
             onEditWeight={() => go("profile")}
             onVoice={dietVoice}
@@ -1352,6 +1512,8 @@ export default function UdanApp() {
               saveWeight(kg);
               setWeightKg(kg);
             }}
+            reminderOn={reminderOn}
+            setReminderOn={setReminderOn}
             onVoice={profileVoice}
             onVoiceError={setError}
           />
@@ -1409,6 +1571,29 @@ export default function UdanApp() {
 
         {screen === "owner" && <OwnerView onBack={() => go("profile")} />}
       </div>
+
+      <ReminderPopup
+        open={reminderOpen}
+        name={profileName}
+        title={todayInfo.title}
+        left={todayInfo.left}
+        canEnable={notifyAllowed === "default"}
+        onStart={() => {
+          setReminderHidden(true);
+          go("workouts");
+        }}
+        onLater={() => {
+          setSnoozeAt(snoozeFor(30));
+          setReminderHidden(true);
+        }}
+        onDismiss={() => {
+          setToday((t) => dismissNudge(t));
+          setReminderHidden(true);
+        }}
+        onEnable={() =>
+          void askNotify().then((ok) => setNotifyAllowed(ok ? "granted" : notifyState()))
+        }
+      />
 
       {isTab(screen) && <TabBar value={screen} onChange={(t) => go(t)} />}
     </main>

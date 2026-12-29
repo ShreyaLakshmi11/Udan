@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/apiError";
 import { DEFAULT_DIFFICULTY, isDifficulty } from "@/lib/difficulty";
-import { buildDietDay, cacheKey, cachedDietDay, rememberDietDay, type TrainingType } from "@/lib/diet";
+import { buildDietDay, cacheKey, cachedDietDay, rememberDietDay, resolveDietStyle, type TrainingType } from "@/lib/diet";
 import { clientIp, takeCall } from "@/lib/limits";
 
 export const runtime = "nodejs";
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 const TYPES: TrainingType[] = ["push", "pull", "legs", "core", "cardio", "full", "rest"];
 
 /**
- * POST /api/diet   { type, difficulty, prefs }
+ * POST /api/diet   { type, difficulty, prefs, weightKg, style }
  * One day of eating that follows the training. Cached per day, type and
  * preference set, so switching tabs costs nothing.
  */
@@ -22,6 +22,7 @@ export async function POST(req: Request) {
       difficulty?: string;
       prefs?: string[];
       weightKg?: unknown;
+      style?: unknown;
     };
 
     const type = TYPES.includes(body.type as TrainingType) ? (body.type as TrainingType) : "rest";
@@ -34,7 +35,11 @@ export async function POST(req: Request) {
     const rawWeight = Number(body.weightKg);
     const weightKg = Number.isFinite(rawWeight) && rawWeight >= 25 && rawWeight <= 250 ? Math.round(rawWeight * 10) / 10 : null;
 
-    const key = cacheKey(type, difficulty, prefs, weightKg);
+    // Vegetarian or not. Anything else falls back to what the preferences say,
+    // so an old client that never sends a style still gets a coherent day.
+    const style = resolveDietStyle(body.style, prefs);
+
+    const key = cacheKey(type, difficulty, prefs, weightKg, style);
     const hit = cachedDietDay(key);
     if (hit) {
       return NextResponse.json({ day: hit, cached: true });
@@ -45,7 +50,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: limit.error, detail: limit.detail, status: limit.status }, { status: limit.status });
     }
 
-    const day = await buildDietDay({ type, difficulty, prefs, weightKg });
+    const day = await buildDietDay({ type, difficulty, prefs, weightKg, style });
     rememberDietDay(key, day);
     return NextResponse.json({ day, cached: false });
   } catch (err) {

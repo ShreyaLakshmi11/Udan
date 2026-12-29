@@ -4,7 +4,7 @@ import { buildWeek } from "./week";
 import type { Difficulty } from "./difficulty";
 import type { GameStats } from "./gamify";
 import type { ThemeChoice } from "@/components/ProfileTab";
-import type { DietDay, TrainingType } from "./diet";
+import type { DietDay, DietStyle, TrainingType } from "./diet";
 
 /**
  * What the microphone answers on each tab.
@@ -174,25 +174,31 @@ export function trainingTypeForFocus(focus: string): TrainingType {
 
 export function dietGreeting(name: string, typeLabel: string): string {
   const who = name.trim() ? `${name.trim()}, ` : "";
-  return `${who}this is ${typeLabel.toLowerCase()} eating. Ask me what to eat after training, or tell me a preference like vegetarian.`;
+  return `${who}this is ${typeLabel.toLowerCase()} eating. Ask me what to eat after training, or say vegetarian or non-vegetarian.`;
 }
 
 export interface DietVoiceCtx {
   day: DietDay | null;
   typeLabel: string;
   addPref: (pref: string) => void;
+  /** Vegetarian or not, said out loud: "I am non vegetarian". */
+  setStyle: (style: DietStyle) => void;
 }
 
 export function answerDiet(text: string, ctx: DietVoiceCtx): string {
   const t = text.toLowerCase();
 
-  const pref = /no egg|eggless|vegan/.test(t)
-    ? "no eggs"
-    : /no whey|no supplement|no powder/.test(t)
-      ? "no whey"
-      : /vegetarian|veg only|no meat|no chicken|no fish/.test(t)
-        ? "vegetarian"
-        : null;
+  // Non-vegetarian first: "non vegetarian" contains "vegetarian".
+  if (/non[\s-]?veg|eat meat|chicken|mutton|fish/.test(t)) {
+    ctx.setStyle("non-vegetarian");
+    return "Noted. Non-vegetarian from now: chicken, fish and eggs are back in the day.";
+  }
+  if (/vegetarian|veg only|pure veg|no meat|no chicken|no fish|no egg|eggless/.test(t)) {
+    ctx.setStyle("vegetarian");
+    return "Noted. Vegetarian from now: no meat, fish or eggs in the day.";
+  }
+
+  const pref = /no whey|no supplement|no powder/.test(t) ? "no whey" : null;
   if (pref) {
     ctx.addPref(pref);
     return `Noted. The day is rebuilding around ${pref}.`;
@@ -219,5 +225,5 @@ export function answerDiet(text: string, ctx: DietVoiceCtx): string {
     return `Today: ${list}.`;
   }
 
-  return "Ask me what to eat after training, how much protein today, or tell me a preference like vegetarian.";
+  return "Ask me what to eat after training, how much protein today, or say vegetarian or non-vegetarian.";
 }

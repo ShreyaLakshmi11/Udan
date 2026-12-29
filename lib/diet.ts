@@ -15,6 +15,40 @@ import type { Difficulty } from "./difficulty";
 
 export type TrainingType = "push" | "pull" | "legs" | "core" | "cardio" | "full" | "rest";
 
+/**
+ * What she eats. Chosen on the Diet tab, and the day follows it: a vegetarian
+ * day has no meat, fish or egg anywhere, not even in the shake.
+ */
+export type DietStyle = "vegetarian" | "non-vegetarian";
+
+export const DIET_STYLES: { id: DietStyle; label: string; note: string }[] = [
+  {
+    id: "vegetarian",
+    label: "Vegetarian",
+    note: "No meat, fish or eggs anywhere in the day. Dal, paneer, soya and curd carry the protein.",
+  },
+  {
+    id: "non-vegetarian",
+    label: "Non-vegetarian",
+    note: "Chicken, fish and eggs are on the table, with dal and vegetables alongside.",
+  },
+];
+
+export function isDietStyle(value: unknown): value is DietStyle {
+  return value === "vegetarian" || value === "non-vegetarian";
+}
+
+/**
+ * The style to build from. A caller that has not been updated yet, or a saved
+ * preference from before the choice existed, still gets a sensible answer
+ * instead of a day with no rules at all.
+ */
+export function resolveDietStyle(style: unknown, prefs: string[]): DietStyle {
+  if (isDietStyle(style)) return style;
+  const vegPref = prefs.some((p) => /veg/i.test(p) && !/non/i.test(p));
+  return vegPref ? "vegetarian" : "non-vegetarian";
+}
+
 export interface DietMeal {
   name: string;
   time: string;
@@ -39,6 +73,8 @@ export interface DietDay {
   weightKg: number | null;
   notes: string[];
   prefs: string[];
+  /** Vegetarian or not: the choice the whole day was built around. */
+  style: DietStyle;
   /** True when Sarvam wrote it; false when it came from the local builder. */
   generated: boolean;
 }
@@ -89,9 +125,10 @@ export function targetsForWeight(
 }
 
 /** Meals that carry a training day, in order. */
-function mealsFor(type: TrainingType, prefs: string[]): DietMeal[] {
-  const veg = prefs.some((p) => /veg|no egg|vegan|plant/i.test(p));
-  const noEgg = prefs.some((p) => /no egg|eggless|vegan/i.test(p));
+function mealsFor(type: TrainingType, prefs: string[], style: DietStyle): DietMeal[] {
+  const veg = style === "vegetarian";
+  // A vegetarian day cannot have eggs either, whatever the extra chips say.
+  const noEgg = veg || prefs.some((p) => /no egg|eggless|vegan/i.test(p));
   const noWhey = prefs.some((p) => /no whey|no supplement|no powder/i.test(p));
 
   const proteinAt = (a: string, b: string) => (veg ? b : a);
@@ -153,8 +190,9 @@ export function localDietDay(
   difficulty: Difficulty,
   prefs: string[],
   weightKg: number | null = null,
+  style: DietStyle = "non-vegetarian",
 ): DietDay {
-  const meals = mealsFor(type, prefs);
+  const meals = mealsFor(type, prefs, style);
   const fromWeight = weightKg !== null ? targetsForWeight(weightKg, type) : null;
   const protein = fromWeight ? fromWeight.protein : PROTEIN_TARGET[difficulty] ?? PROTEIN_TARGET.beginner;
   const calories = fromWeight ? fromWeight.calories : CALORIES[type] ?? CALORIES.rest;
@@ -184,6 +222,7 @@ export function localDietDay(
     notes.push("Smaller portions for your weight: one roti less at lunch and dinner, keep the protein.");
   }
   if (prefs.length) notes.push(`Built around: ${prefs.join(", ")}.`);
+  if (style === "vegetarian") notes.push("Vegetarian day: no meat, fish or eggs.");
 
   return {
     title,
@@ -196,6 +235,7 @@ export function localDietDay(
     weightKg,
     notes,
     prefs,
+    style,
     generated: false,
   };
 }
@@ -206,7 +246,8 @@ Rules:
   {"title":string,"summary":string,"meals":[{"name":string,"time":string,"items":string[],"protein":number}],"calories":[number,number],"protein":[number,number],"notes":string[]}
 - 4 meals, each with 2 to 4 short items a person in Tamil Nadu would actually eat.
 - Respect every preference given. No beef. Keep it simple and cheap.
-- If "vegetarian" is a preference: no meat, fish, poultry or eggs in ANY meal, including snacks and shakes.
+- If the diet is "vegetarian": no meat, fish, poultry or eggs in ANY meal, including snacks and shakes.
+- If the diet is "non-vegetarian": chicken, fish or eggs can appear, but at least one meal stays vegetarian.
 - Protein and calories are RANGES, never single precise numbers.
 - If daily targets are given, the meals must roughly add up to them. Protein follows the weight, not the level.
 - Say nothing about the person's weight beyond the food itself.
@@ -229,9 +270,11 @@ export async function buildDietDay(input: {
   difficulty: Difficulty;
   prefs: string[];
   weightKg?: number | null;
+  style?: DietStyle;
 }): Promise<DietDay> {
   const weightKg = typeof input.weightKg === "number" ? input.weightKg : null;
-  const fallback = localDietDay(input.type, input.difficulty, input.prefs, weightKg);
+  const style = resolveDietStyle(input.style, input.prefs);
+  const fallback = localDietDay(input.type, input.difficulty, input.prefs, weightKg, style);
   try {
     const raw = await chatJson<Partial<DietDay>>(
       [
@@ -273,9 +316,9 @@ export async function buildDietDay(input: {
 
     if (meals.length < 3) return fallback;
 
-    // The model is told, but a prompt is not a promise: if she said vegetarian,
-    // one chicken item anywhere sends the whole day back to the local builder.
-    if (input.prefs.some((p) => /veg/i.test(p))) {
+    // The model is told, but a prompt is not a promise: on a vegetarian day one
+    // chicken item anywhere sends the whole day back to the local builder.
+    if (style === "vegetarian") {
       const meat = /chicken|fish|mutton|beef|pork|prawn|egg/i;
       if (meals.some((m) => m.items.some((i) => meat.test(i)))) return fallback;
     }
@@ -293,6 +336,7 @@ export async function buildDietDay(input: {
         ? raw.notes.filter((n) => typeof n === "string").slice(0, 2).map((n) => String(n).slice(0, 140))
         : fallback.notes,
       prefs: input.prefs,
+      style,
       generated: true,
     };
   } catch {
@@ -314,10 +358,12 @@ export function cacheKey(
   difficulty: Difficulty,
   prefs: string[],
   weightKg: number | null = null,
+  style: DietStyle = "non-vegetarian",
 ): string {
   const day = new Date().toISOString().slice(0, 10);
   // Her weight is part of the key: changing it must not serve yesterday's numbers.
-  return `${day}|${type}|${difficulty}|${weightKg === null ? "nw" : Math.round(weightKg)}|${prefs.join(",").toLowerCase()}`;
+  // So is the diet: vegetarian and non-vegetarian are different days.
+  return `${day}|${type}|${difficulty}|${weightKg === null ? "nw" : Math.round(weightKg)}|${style}|${prefs.join(",").toLowerCase()}`;
 }
 
 export function cachedDietDay(key: string): DietDay | null {

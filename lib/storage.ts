@@ -1,3 +1,4 @@
+import type { DietStyle } from "./diet";
 import { getExercise, nameEn } from "./exercises";
 import type { HistoryEntry, SessionPlan, SessionState } from "./types";
 
@@ -184,5 +185,26 @@ export function saveDietPrefs(prefs: string[]): void {
     window.localStorage.setItem(DIET_PREFS_KEY, JSON.stringify(prefs.slice(0, 4)));
   } catch {
     /* storage blocked: the day still builds without them */
+  }
+}
+
+const DIET_STYLE_KEY = "udan.dietstyle.v1";
+
+/** Vegetarian or not, from the Diet tab. Null means she has not chosen yet. */
+export function loadDietStyle(): DietStyle | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(DIET_STYLE_KEY);
+    return raw === "vegetarian" || raw === "non-vegetarian" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveDietStyle(style: DietStyle): void {
+  try {
+    window.localStorage.setItem(DIET_STYLE_KEY, style);
+  } catch {
+    /* storage blocked: the choice still holds for this visit */
   }
 }

@@ -3,10 +3,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import VoiceRow from "./VoiceRow";
 import { dietGreeting } from "@/lib/tabVoice";
-import type { DietDay, TrainingType } from "@/lib/diet";
+import { DIET_STYLES, type DietDay, type DietStyle, type TrainingType } from "@/lib/diet";
+
+/** The extras that sit on top of vegetarian or non-vegetarian. */
+const EXTRAS = ["no eggs", "no whey"];
 
 /**
  * A day of eating that follows the training.
+ *
+ * The first thing on the tab is the one choice the day cannot be built without:
+ * vegetarian or not. Everything under it is the day itself, and it is rebuilt
+ * the moment that choice changes.
  *
  * Honest by design: ranges, not invented precision; one plain line saying this
  * is general guidance and not medical advice; and if the model is slow or down
@@ -17,8 +24,10 @@ export default function DietTab({
   type,
   typeLabel,
   difficulty,
+  style,
   prefs,
   weightKg,
+  onSetStyle,
   onAddPref,
   onEditWeight,
   onVoice,
@@ -28,9 +37,11 @@ export default function DietTab({
   type: TrainingType;
   typeLabel: string;
   difficulty: string;
+  style: DietStyle;
   prefs: string[];
   /** Her weight from the profile step, or null if she skipped it. */
   weightKg: number | null;
+  onSetStyle: (style: DietStyle) => void;
   onAddPref: (pref: string) => void;
   onEditWeight: () => void;
   onVoice: (text: string) => Promise<string | null> | string | null;
@@ -40,9 +51,13 @@ export default function DietTab({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Preferences that are not the diet choice itself: "vegetarian" used to live
+  // here, and an old saved one must not show up twice.
+  const extras = useMemo(() => prefs.filter((p) => !/^(non[- ]?)?vegetarian$/i.test(p)), [prefs]);
+
   const key = useMemo(
-    () => `${type}|${difficulty}|${weightKg ?? "nw"}|${prefs.join(",")}`,
-    [type, difficulty, prefs, weightKg],
+    () => `${type}|${difficulty}|${style}|${weightKg ?? "nw"}|${extras.join(",")}`,
+    [type, difficulty, style, extras, weightKg],
   );
 
   const load = useCallback(async () => {
@@ -52,7 +67,7 @@ export default function DietTab({
       const res = await fetch("/api/diet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, difficulty, prefs, weightKg }),
+        body: JSON.stringify({ type, difficulty, prefs: extras, weightKg, style }),
       });
       const data = (await res.json()) as { day?: DietDay; error?: string };
       if (!res.ok || !data.day) throw new Error(data.error || "Could not build the day");
@@ -62,13 +77,15 @@ export default function DietTab({
     } finally {
       setLoading(false);
     }
-  }, [difficulty, prefs, type, weightKg]);
+  }, [difficulty, extras, style, type, weightKg]);
 
   useEffect(() => {
     void load();
-    // key covers type, level and preferences together
+    // key covers type, level, diet and preferences together
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+
+  const styleNote = DIET_STYLES.find((s) => s.id === style)?.note ?? "";
 
   return (
     <div>
@@ -78,6 +95,22 @@ export default function DietTab({
         eating for {typeLabel.toLowerCase()}.
       </p>
 
+      <div className="seg" role="radiogroup" aria-label="What you eat">
+        {DIET_STYLES.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            role="radio"
+            aria-checked={style === s.id}
+            className={style === s.id ? "on" : ""}
+            onClick={() => onSetStyle(s.id)}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+      <p className="hint diet-style-note">{styleNote}</p>
+
       {error && <div className="banner error">{error}</div>}
 
       {loading && !day && (
@@ -86,6 +119,12 @@ export default function DietTab({
             Building today&apos;s food around {typeLabel.toLowerCase()}…
           </div>
         </div>
+      )}
+
+      {loading && day && (
+        <p className="hint" style={{ marginBottom: 10 }}>
+          Rebuilding around {style === "vegetarian" ? "vegetarian" : "non-vegetarian"}…
+        </p>
       )}
 
       {day && (
@@ -158,16 +197,16 @@ export default function DietTab({
 
       <div className="section-head">
         <span className="section-title">Your food</span>
-        {prefs.length > 0 && <span className="goal-note">{prefs.length} set</span>}
+        {extras.length > 0 && <span className="goal-note">{extras.length} set</span>}
       </div>
       <div className="card">
-        {prefs.length === 0 ? (
+        {extras.length === 0 ? (
           <p className="hint" style={{ margin: 0 }}>
-            Say or tap what you eat: vegetarian, no eggs, no whey. It changes the day.
+            Nothing extra set. Add one if it applies: no eggs, no whey.
           </p>
         ) : (
           <div className="chips">
-            {prefs.map((p) => (
+            {extras.map((p) => (
               <span className="chip" key={p}>
                 {p}
               </span>
@@ -175,8 +214,8 @@ export default function DietTab({
           </div>
         )}
         <div className="chips" style={{ marginTop: 10 }}>
-          {["vegetarian", "no eggs", "no whey"].map((p) =>
-            prefs.includes(p) ? null : (
+          {EXTRAS.map((p) =>
+            extras.includes(p) ? null : (
               <button key={p} type="button" className="chip" onClick={() => onAddPref(p)}>
                 {p}
               </button>
